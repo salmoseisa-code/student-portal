@@ -1,0 +1,2532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Student Portal - CLDH Institution INC (v29 Cloud Sync)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase Compat SDK for real-time Cloud Sync (single-file HTML friendly) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .hidden { display: none !important; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+    .locked-input { background-color: #f8fafc !important; pointer-events: none; opacity: 0.85; }
+    @media print {
+      body { background: #fff !important; padding: 0 !important; }
+      .no-print { display: none !important; }
+      #student-report, #instructor-view { box-shadow: none !important; border: 1px solid #cbd5e1 !important; max-width: 100% !important; }
+      #print-sheet-header { display: block !important; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #94a3b8; }
+      .overflow-x-auto { overflow: visible !important; }
+    }
+    #print-sheet-header { display: none; }
+    @media (max-width: 640px) {
+      body { padding: 10px !important; align-items: stretch !important; }
+      #login-card, #instructor-login-card, #student-report { max-width: 100% !important; border-radius: 16px !important; }
+      #panel-login, #panel-reset, #instructor-login-card > div, #student-report { padding: 18px !important; }
+      input, select, button { font-size: 16px !important; min-height: 44px; }
+      #instructor-view input[type="number"], #instructor-view input[type="text"], #instructor-view input[type="password"] { font-size: 13px !important; min-height: 36px; }
+      #instructor-view { padding: 14px !important; }
+      .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col items-center justify-center p-4">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed top-4 right-4 z-50 bg-slate-900 text-white px-4 py-3 rounded-lg shadow-lg text-sm font-medium transition-opacity flex items-center gap-3 no-print">
+    <span id="toast-msg"></span>
+    <button id="toast-undo-btn" onclick="undoLastDelete()" class="hidden px-2 py-0.5 bg-amber-400 text-slate-950 rounded text-xs font-bold hover:bg-amber-300">Undo</button>
+  </div>
+
+  <!-- LOGIN CARD -->
+  <main id="login-card" class="w-full max-w-md bg-white rounded-2xl shadow-lg overflow-hidden border border-slate-200">
+    <div class="flex border-b border-slate-200">
+      <button id="tab-login" onclick="switchAuthTab('login')" class="flex-1 py-3.5 text-sm font-semibold text-blue-600 border-b-2 border-blue-600 bg-blue-50/30 transition">
+        Log In
+      </button>
+      <button id="tab-reset" onclick="switchAuthTab('reset')" class="flex-1 py-3.5 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent transition">
+        Request Password Change
+      </button>
+    </div>
+
+    <div id="panel-login" class="p-6 sm:p-8">
+      <div class="text-center mb-6">
+        <h1 class="text-2xl font-bold text-slate-900">Student Portal Log-In</h1>
+        <p class="text-xs text-slate-500 mt-1">CLDH Institution INC &bull; v29 Cloud</p>
+      </div>
+
+      <form onsubmit="handleStudentLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Select Subject / Class Section:</label>
+          <select id="login-section" required class="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Student No. / ID:</label>
+          <input id="login-id" type="text" required placeholder="e.g., 26-0295-173" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Password:</label>
+          <input id="login-password" type="password" required placeholder="Enter Password" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+        </div>
+
+        <p id="login-error" class="hidden text-xs text-red-600 font-medium"></p>
+
+        <button type="submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition">
+          Log In
+        </button>
+      </form>
+
+
+    </div>
+
+    <div id="panel-reset" class="hidden p-6 sm:p-8">
+      <div class="text-center mb-6">
+        <h2 class="text-xl font-bold text-slate-900">Request Password Change</h2>
+        <p class="text-xs text-slate-500 mt-1">Your request will be reviewed by the instructor.</p>
+      </div>
+
+      <form onsubmit="handlePasswordRequest(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Select Subject / Class Section:</label>
+          <select id="reset-section" required class="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Student No. / ID:</label>
+          <input id="reset-id" type="text" required placeholder="e.g., 26-0295-173" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Requested New Password:</label>
+          <input id="reset-new-password" type="password" required placeholder="Enter new password (min 4 chars)" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+
+        <p id="reset-msg" class="hidden text-xs font-medium"></p>
+
+        <button type="submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition">
+          Submit Request
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <!-- SEPARATE INSTRUCTOR LOGIN CARD -->
+  <section id="instructor-login-card" class="w-full max-w-md bg-white rounded-2xl shadow-lg overflow-hidden border border-slate-200 mt-4 no-print">
+    <div class="p-6 sm:p-7">
+      <div class="text-center mb-5">
+        <h2 class="text-xl font-bold text-slate-900">Instructor Portal Log-In</h2>
+        <p class="text-xs text-slate-500 mt-1">CLDH Institution INC &bull; Separate Faculty Access</p>
+        <p class="text-[11px] text-slate-400 mt-1.5">Tip: Host on GitHub Pages / Netlify for a tap-to-open phone link, or share via browser &rarr; Add to Home Screen.</p>
+      </div>
+
+      <form onsubmit="handleSeparateInstructorLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Instructor Passcode:</label>
+          <input id="separate-instructor-passcode" type="password" required placeholder="Enter Instructor Passcode" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-700 focus:border-slate-700" />
+        </div>
+
+        <p id="separate-instructor-error" class="hidden text-xs text-red-600 font-medium"></p>
+
+        <button type="submit" class="w-full py-2.5 bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold rounded-lg shadow-sm transition">
+          Instructor Log In
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- FORCE PASSWORD CHANGE MODAL -->
+  <div id="force-pwd-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm p-6">
+      <h3 class="text-lg font-bold text-slate-900 mb-1">Update Default Password</h3>
+      <p class="text-xs text-slate-500 mb-4">Your account is still using the default password. Set a new password (min 4 chars) to continue.</p>
+      <form onsubmit="submitForcedPasswordChange(event)" class="space-y-3">
+        <input id="force-pwd-input" type="password" minlength="4" required placeholder="New password" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <p id="force-pwd-error" class="hidden text-xs text-red-600 font-medium"></p>
+        <div class="flex gap-2">
+          <button type="button" onclick="cancelForcedPasswordChange()" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg">Cancel</button>
+          <button type="submit" class="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg">Save & View Report</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- STUDENT REPORT VIEW -->
+  <section id="student-report" class="hidden w-full max-w-lg bg-white rounded-2xl shadow-lg border border-slate-200 p-6 sm:p-8">
+    <div class="text-center mb-6">
+      <h2 class="text-2xl font-bold text-slate-900">Academic Score Report</h2>
+      <p id="rep-section" class="text-sm text-slate-500 mt-1"></p>
+    </div>
+
+    <div class="bg-slate-50 rounded-xl border border-slate-200 divide-y divide-slate-200 text-sm mb-5">
+      <div class="flex justify-between px-4 py-3">
+        <span class="font-semibold text-slate-700">Student Name:</span>
+        <span id="rep-name" class="text-slate-900 text-right font-medium"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3">
+        <span class="font-semibold text-slate-700">Student No:</span>
+        <span id="rep-id" class="text-slate-900 font-mono"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3">
+        <span class="font-semibold text-slate-700">Class Rank:</span>
+        <span id="rep-rank-top" class="text-slate-900 font-semibold"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3">
+        <span class="font-semibold text-slate-700">Total Attendance:</span>
+        <span id="rep-attendance" class="text-slate-900"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3">
+        <span class="font-semibold text-slate-700">Participation Score:</span>
+        <span id="rep-participation" class="text-slate-900"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3 bg-blue-50/40">
+        <span class="font-semibold text-blue-900">Prelim Quizzes (Q1, Q2):</span>
+        <span id="rep-prelim-q" class="text-slate-900"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3 bg-blue-50/40">
+        <span class="font-semibold text-blue-900">Prelim Exam &amp; Grade:</span>
+        <span id="rep-prelim" class="text-slate-900"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3 bg-indigo-50/40">
+        <span class="font-semibold text-indigo-900">Midterm Quizzes (Q3, Q4):</span>
+        <span id="rep-midterm-q" class="text-slate-900"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3 bg-indigo-50/40">
+        <span class="font-semibold text-indigo-900">Midterm Exam &amp; Grade:</span>
+        <span id="rep-midterm" class="text-slate-900"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3 bg-purple-50/40">
+        <span class="font-semibold text-purple-900">Final Quizzes (Q5, Q6):</span>
+        <span id="rep-final-q" class="text-slate-900"></span>
+      </div>
+      <div class="flex justify-between px-4 py-3 bg-purple-50/40">
+        <span class="font-semibold text-purple-900">Final Exam &amp; Grade:</span>
+        <span id="rep-final" class="text-slate-900"></span>
+      </div>
+    </div>
+
+    <div class="space-y-3 mb-6">
+      <div class="flex justify-between items-center px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+        <span>Final Grade (Numerical / %):</span>
+        <span id="rep-total"></span>
+      </div>
+      <div class="flex justify-between items-center px-4 py-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 font-bold">
+        <span>Class Rank &amp; Standing:</span>
+        <span id="rep-rank"></span>
+      </div>
+    </div>
+
+    <div class="flex gap-2 no-print">
+      <button onclick="window.print()" class="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg transition">
+        Print / Save PDF
+      </button>
+      <button onclick="logout()" class="flex-1 py-2.5 bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold rounded-lg transition">
+        Log Out
+      </button>
+    </div>
+  </section>
+
+  <!-- INSTRUCTOR PASSCODE MODAL -->
+  <div id="instructor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm p-6">
+      <h3 class="text-lg font-bold text-slate-900 mb-1">Instructor Access</h3>
+      <p class="text-xs text-slate-500 mb-4">Enter passcode to open the Instructor Score Manager.</p>
+      <form onsubmit="verifyInstructorPasscode(event)" class="space-y-3">
+        <input id="instructor-passcode" type="password" placeholder="Enter Passcode" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <p id="instructor-error" class="hidden text-xs text-red-600 font-medium"></p>
+        <div class="flex gap-2">
+          <button type="button" onclick="closeInstructorModal()" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg transition">Cancel</button>
+          <button type="submit" class="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg transition">Unlock</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- BULK PASTE / EXCEL IMPORT MODAL -->
+  <div id="bulk-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
+      <h3 class="text-lg font-bold text-slate-900 mb-1">Bulk Paste Students (from Excel / Sheets)</h3>
+      <p class="text-xs text-slate-500 mb-3">Paste one student per line: <code class="bg-slate-100 px-1 rounded">ID, Name</code> or <code class="bg-slate-100 px-1 rounded">ID[TAB]Name</code> or just <code class="bg-slate-100 px-1 rounded">Name</code>.</p>
+      <textarea id="bulk-paste-input" rows="8" placeholder="26-0001-001, Dela Cruz, Juan A.&#10;26-0001-002&#9;Santos, Maria B.&#10;Reyes, Pedro C." class="w-full p-3 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+      <div class="flex gap-2 mt-4">
+        <button type="button" onclick="closeBulkModal()" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg">Cancel</button>
+        <button type="button" onclick="applyBulkPaste()" class="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg">Import Students</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BACKUP / RESTORE JSON MODAL -->
+  <div id="backup-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
+      <h3 class="text-lg font-bold text-slate-900 mb-1">Semester Backup & Restore (JSON)</h3>
+      <p class="text-xs text-slate-500 mb-3">Export all sections, rosters, scores, requests, and passcode hash—or restore one.</p>
+      <div class="flex flex-wrap gap-2 mb-4">
+        <button type="button" onclick="downloadBackupJSON()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Download Backup JSON</button>
+        <label class="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer">
+          Restore Backup JSON
+          <input type="file" accept=".json,application/json" onchange="restoreBackupJSON(event)" class="hidden" />
+        </label>
+      </div>
+      <div class="flex justify-end">
+        <button type="button" onclick="closeBackupModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESET SEMESTER MODAL -->
+  <div id="reset-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md p-6">
+      <h3 class="text-lg font-bold text-rose-700 mb-1">Reset Semester Data</h3>
+      <p class="text-xs text-slate-600 mb-4">
+        Clears saved student scores, passwords, and requests, then restores the default roster (undoable via Ctrl+Z).
+      </p>
+      <form onsubmit="confirmResetSemesterData(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Type <code class="bg-slate-100 px-1 py-0.5 rounded">RESET</code> to confirm:</label>
+          <input id="reset-confirm-input" type="text" required autocomplete="off" placeholder="RESET" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500" />
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+          <input id="reset-also-passcode" type="checkbox" class="rounded border-slate-300" />
+          Also reset custom instructor passcode back to default
+        </label>
+        <label class="flex items-center gap-2 text-xs text-rose-700 font-medium cursor-pointer">
+          <input id="reset-wipe-roster" type="checkbox" class="rounded border-rose-300" />
+          Blank roster mode (delete all student IDs, names, and sections)
+        </label>
+        <p id="reset-error" class="hidden text-xs text-rose-600 font-medium"></p>
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="closeResetModal()" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg transition">Cancel</button>
+          <button type="submit" class="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold rounded-lg transition">Reset Now</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- INSTRUCTOR DASHBOARD -->
+  <section id="instructor-view" class="hidden w-full max-w-7xl bg-white rounded-2xl shadow-lg border border-slate-200 p-6">
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-200">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <h2 class="text-2xl font-bold text-slate-900">Instructor Score Manager</h2>
+          <span id="save-status-badge" class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-800">Saved locally</span>
+          <span id="cloud-status-badge" class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-slate-200 text-slate-700">Cloud: Off</span>
+        </div>
+        <p class="text-xs text-slate-500 mt-1">CLDH Institution INC &bull; Default pwd: <code class="bg-slate-100 px-1.5 py-0.5 rounded font-mono text-slate-700">1234</code> </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="downloadCSVTemplate()" class="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold rounded-lg transition">CSV Template</button>
+        <button onclick="exportCSV(false)" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition">Export CSV</button>
+        <button onclick="exportCSV(true)" class="px-3 py-2 bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold rounded-lg transition">Registrar Export</button>
+        <label class="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer transition">
+          Import CSV
+          <input type="file" accept=".csv" onchange="handleCSVImport(event)" class="hidden" />
+        </label>
+        <button onclick="syncMissingRosterSections()" class="px-3 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg transition">Sync Sections</button>
+        <button onclick="pushStateToCloud(true)" id="push-cloud-btn" class="px-3 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-semibold rounded-lg transition">Push to Cloud</button>
+        <button onclick="openBackupModal()" class="px-3 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition">Backup/Restore</button>
+        <button onclick="toggleTermLock()" id="lock-term-btn" class="px-3 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition">Lock Term</button>
+        <button onclick="changeInstructorPasscode()" class="px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg transition">Change Passcode</button>
+        <button onclick="undoLastEdit()" id="undo-edit-btn" disabled class="px-3 py-2 bg-slate-100 disabled:opacity-40 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold rounded-lg transition">Undo Edit</button>
+        <button onclick="saveAllChanges()" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition">Save Changes</button>
+        <button onclick="resetSemesterData()" class="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-lg transition">Reset Semester</button>
+        <button onclick="logout()" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg transition">Exit</button>
+      </div>
+    </div>
+
+    <!-- Migration / Storage Notice Banner -->
+    <div id="migration-banner" class="hidden mt-4 px-4 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 flex items-center justify-between gap-3 no-print">
+      <span id="migration-banner-text"></span>
+      <button type="button" onclick="dismissMigrationBanner()" class="text-sky-700 hover:text-sky-950 font-semibold underline shrink-0">Dismiss</button>
+    </div>
+
+    <!-- Print-only Sheet Header -->
+    <div id="print-sheet-header" class="text-xs text-slate-700">
+      <div class="font-bold text-sm text-slate-900">CLDH Institution INC &mdash; Instructor Score Sheet</div>
+      <div id="print-meta-line"></div>
+    </div>
+
+    <!-- Section Max Score & Cap Controls -->
+    <details class="mt-3 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 no-print">
+      <summary class="text-xs font-semibold text-slate-700 cursor-pointer select-none flex items-center justify-between">
+        <span>Section Max Scores &amp; Cap Behavior</span>
+        <span id="max-scores-summary" class="text-[11px] font-normal text-slate-500"></span>
+      </summary>
+      <div class="pt-3 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <label class="flex items-center gap-1.5 cursor-pointer font-medium text-slate-700">
+            <input id="clamp-scores-toggle" type="checkbox" onchange="toggleClampScores(this.checked)" class="rounded border-slate-300" />
+            Clamp inputs to section max scores (off = warn only)
+          </label>
+          <button type="button" onclick="resetSectionMaxScores()" class="px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700">Reset Section Max to Default</button>
+        </div>
+        <div id="section-max-grid" class="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-11 gap-2 text-xs"></div>
+      </div>
+    </details>
+
+    <!-- Section Selector & Roster Controls -->
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 py-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="text-xs font-semibold text-slate-700 whitespace-nowrap">Class Section:</label>
+        <select id="inst-section" onchange="renderInstructorTable()" class="px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        <button onclick="addSectionPrompt()" class="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold rounded-lg transition">+ Section</button>
+        <button onclick="deleteCurrentSection()" class="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg transition">Delete Section</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="inst-search" type="text" oninput="renderInstructorTable()" placeholder="Search ID or name..." class="px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 w-44" />
+        <select id="inst-sort" onchange="renderInstructorTable()" class="px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="default">Sort: Roster Order</option>
+          <option value="name-asc">Name (A-Z)</option>
+          <option value="id-asc">ID (Asc)</option>
+          <option value="total-desc">Final Grade (High-Low)</option>
+        </select>
+        <label class="flex items-center gap-1.5 text-xs text-slate-600 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
+          <input id="force-pwd-change-toggle" type="checkbox" onchange="toggleForcePwdChange(this.checked)" />
+          Force 1234 reset
+        </label>
+        <button onclick="addExtraQuizColumn()" class="px-3 py-2 bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-semibold rounded-lg transition">+ Quiz Column</button>
+        <button onclick="addStudentPrompt()" class="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold rounded-lg transition">+ Add Student</button>
+        <button onclick="openBulkModal()" class="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg transition">Bulk Paste</button>
+        <button onclick="toggleRequestsPanel()" class="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg transition">
+          Password Requests (<span id="req-count">0</span>)
+        </button>
+      </div>
+    </div>
+
+    <!-- Password Requests Queue -->
+    <div id="requests-panel" class="hidden mb-5 p-4 bg-amber-50/70 border border-amber-200 rounded-xl">
+      <h3 class="text-sm font-bold text-amber-900 mb-3">Pending Password Change Requests</h3>
+      <div id="requests-list" class="space-y-2 text-xs"></div>
+    </div>
+
+    <!-- Score Table -->
+    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead>
+          <tr id="inst-table-head-row" class="bg-slate-100 text-slate-700 border-b border-slate-200"></tr>
+        </thead>
+        <tbody id="inst-table-body" class="divide-y divide-slate-200"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <script>
+    // =========================================================================
+    // FIREBASE CLOUD SYNC SETUP (Paste your Firebase config object below)
+    // Once filled in, all scores, rosters, headers, and requests sync live!
+    // =========================================================================
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAvMO0P-DYJgR11zOtd_F6SUGNYwlsAd8g",
+      authDomain: "cldhei-student-portal.firebaseapp.com",
+      projectId: "cldhei-student-portal",
+      storageBucket: "cldhei-student-portal.firebasestorage.app",
+      messagingSenderId: "308320027468",
+      appId: "1:308320027468:web:32fadd3f980f1a8b1b05e9"
+    };
+
+    let cloudDb = null;
+    let cloudDocRef = null;
+    window._applyingRemoteSnapshot = false;
+    window._cloudPushTimer = null;
+
+    function isCloudConfigured() {
+      return Boolean(
+        FIREBASE_CONFIG &&
+        FIREBASE_CONFIG.apiKey &&
+        !String(FIREBASE_CONFIG.apiKey).includes("PASTE_") &&
+        FIREBASE_CONFIG.projectId &&
+        !String(FIREBASE_CONFIG.projectId).includes("PASTE_")
+      );
+    }
+
+    function setCloudBadge(text, cls) {
+      const el = document.getElementById("cloud-status-badge");
+      if (!el) return;
+      el.textContent = text;
+      el.className = "px-2 py-0.5 text-[11px] font-semibold rounded-full " + cls;
+    }
+
+    function buildCloudPayload() {
+      return {
+        version: "v29",
+        updatedAt: Date.now(),
+        activeRoster: activeRoster || {},
+        portalData: portalData || {},
+        passwordRequests: Array.isArray(passwordRequests) ? passwordRequests : [],
+        termLocked: Boolean(termLocked),
+        forcePwdChange: Boolean(forcePwdChange),
+        clampScores: Boolean(clampScores),
+        sectionMaxScores: sectionMaxScores || {},
+        extraQuizzes: extraQuizzes || {},
+        termColumnLabels: termColumnLabels || {}
+      };
+    }
+
+    function scheduleCloudPush() {
+      if (!cloudDocRef || window._applyingRemoteSnapshot) return;
+      setCloudBadge("Cloud: Syncing...", "bg-amber-100 text-amber-800");
+      clearTimeout(window._cloudPushTimer);
+      window._cloudPushTimer = setTimeout(() => pushStateToCloud(false), 450);
+    }
+
+    async function pushStateToCloud(manual = false) {
+      if (!isCloudConfigured()) {
+        if (manual) showToast("Paste your FIREBASE_CONFIG inside the HTML file first.");
+        return;
+      }
+      if (!cloudDocRef) {
+        if (manual) showToast("Cloud database not initialized yet.");
+        return;
+      }
+      try {
+        setCloudBadge("Cloud: Saving...", "bg-amber-100 text-amber-800");
+        await cloudDocRef.set(buildCloudPayload());
+        setCloudBadge("Cloud: Live", "bg-cyan-100 text-cyan-800");
+        if (manual) showToast("All scores and rosters pushed to cloud!");
+      } catch (err) {
+        console.error("Cloud push error:", err);
+        setCloudBadge("Cloud: Error", "bg-rose-100 text-rose-800");
+        if (manual) showToast("Cloud sync error. Check Firestore rules & config.");
+      }
+    }
+
+    function applyRemoteSnapshot(data) {
+      if (!data || typeof data !== "object") return;
+      window._applyingRemoteSnapshot = true;
+      try {
+        if (data.activeRoster && typeof data.activeRoster === "object") {
+          activeRoster = data.activeRoster;
+          localStorage.setItem(ROSTER_KEY, JSON.stringify(activeRoster));
+        }
+        if (data.portalData && typeof data.portalData === "object") {
+          portalData = data.portalData;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(portalData));
+        }
+        if (Array.isArray(data.passwordRequests)) {
+          passwordRequests = data.passwordRequests;
+          localStorage.setItem(REQUESTS_KEY, JSON.stringify(passwordRequests));
+        }
+        if (typeof data.termLocked === "boolean") {
+          termLocked = data.termLocked;
+          localStorage.setItem(LOCK_KEY, termLocked ? "1" : "0");
+        }
+        if (typeof data.forcePwdChange === "boolean") {
+          forcePwdChange = data.forcePwdChange;
+          localStorage.setItem(FORCE_PWD_KEY, forcePwdChange ? "1" : "0");
+        }
+        if (typeof data.clampScores === "boolean") {
+          clampScores = data.clampScores;
+          localStorage.setItem(CLAMP_KEY, clampScores ? "1" : "0");
+        }
+        if (data.sectionMaxScores && typeof data.sectionMaxScores === "object") {
+          sectionMaxScores = data.sectionMaxScores;
+          localStorage.setItem(SECTION_MAX_KEY, JSON.stringify(sectionMaxScores));
+        }
+        if (data.extraQuizzes && typeof data.extraQuizzes === "object") {
+          extraQuizzes = data.extraQuizzes;
+          localStorage.setItem(EXTRA_QUIZZES_KEY, JSON.stringify(extraQuizzes));
+        }
+        if (data.termColumnLabels && typeof data.termColumnLabels === "object") {
+          termColumnLabels = data.termColumnLabels;
+          localStorage.setItem(TERM_LABELS_KEY, JSON.stringify(termColumnLabels));
+      scheduleCloudPush();
+        }
+        populateSectionSelects();
+        const reqCountEl = document.getElementById("req-count");
+        if (reqCountEl) reqCountEl.textContent = passwordRequests.length;
+        const instView = document.getElementById("instructor-view");
+        if (instView && !instView.classList.contains("hidden")) {
+          renderInstructorTable();
+          renderRequestsList();
+        }
+        markDirty(false);
+        setCloudBadge("Cloud: Live", "bg-cyan-100 text-cyan-800");
+      } finally {
+        window._applyingRemoteSnapshot = false;
+      }
+    }
+
+    function initCloudSync() {
+      if (!isCloudConfigured()) {
+        setCloudBadge("Cloud: Off", "bg-slate-200 text-slate-700");
+        return;
+      }
+      if (typeof firebase === "undefined" || !firebase.initializeApp) {
+        setCloudBadge("Cloud: Offline", "bg-rose-100 text-rose-800");
+        return;
+      }
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        cloudDb = firebase.firestore();
+        cloudDocRef = cloudDb.collection("portal").doc("state");
+        setCloudBadge("Cloud: Connecting...", "bg-amber-100 text-amber-800");
+        cloudDocRef.onSnapshot((doc) => {
+          if (doc.exists) {
+            applyRemoteSnapshot(doc.data());
+          } else {
+            setCloudBadge("Cloud: Empty", "bg-sky-100 text-sky-800");
+          }
+        }, (err) => {
+          console.error("Snapshot listener error:", err);
+          setCloudBadge("Cloud: Error", "bg-rose-100 text-rose-800");
+        });
+      } catch (err) {
+        console.error("Firebase init failed:", err);
+        setCloudBadge("Cloud: Error", "bg-rose-100 text-rose-800");
+      }
+    }
+
+    const MAX_SCORES = {
+      attendance: 30, participation: 50,
+      q1: 30, q2: 30, prelim: 60,
+      q3: 30, q4: 30, midterm: 60,
+      q5: 30, q6: 30, final: 90
+    };
+    const SCORE_FIELDS = ["attendance","participation","q1","q2","prelim","q3","q4","midterm","q5","q6","final"];
+
+    const DEFAULT_INSTRUCTOR_PASSCODE = "admin";
+    const PASSCODE_HASH_KEY = "cldh_instructor_passcode_hash_v27";
+    const LEGACY_PASSCODE_KEY = "cldh_instructor_passcode_v1";
+    const STORAGE_KEY = "cldh_student_portal_data_v27";
+    const REQUESTS_KEY = "cldh_password_requests_v27";
+    const ROSTER_KEY = "cldh_student_portal_roster_v27";
+    const LOCK_KEY = "cldh_term_locked_v1";
+    const FORCE_PWD_KEY = "cldh_force_pwd_change_v27";
+    const SECTION_MAX_KEY = "cldh_section_max_scores_v27";
+    const CLAMP_KEY = "cldh_clamp_scores_v27";
+    const MIGRATION_DISMISSED_KEY = "cldh_migration_dismissed_v27";
+    const EXTRA_QUIZZES_KEY = "cldh_extra_quizzes_v28";
+    const TERM_LABELS_KEY = "cldh_term_col_labels_v28";
+    const DEFAULT_TERM_LABELS = {
+      q1: "Q1", q2: "Q2", prelim: "Prelim",
+      q3: "Q3", q4: "Q4", midterm: "Midterm",
+      q5: "Q5", q6: "Q6", final: "Final"
+    };
+    let termColumnLabels = (function() {
+      try {
+        const p = JSON.parse(localStorage.getItem(TERM_LABELS_KEY) || "{}");
+        return p && typeof p === "object" ? p : {};
+      } catch (e) { return {}; }
+    })();
+    function getSectionTermLabels(sec) {
+      return Object.assign({}, DEFAULT_TERM_LABELS, (termColumnLabels && termColumnLabels[sec]) || {});
+    }
+    function updateTermColumnLabel(sec, field, nextLabel) {
+      if (termLocked || !sec || !DEFAULT_TERM_LABELS[field]) return;
+      const cleaned = String(nextLabel || "").trim() || DEFAULT_TERM_LABELS[field];
+      termColumnLabels[sec] = Object.assign({}, termColumnLabels[sec] || {}, { [field]: cleaned });
+      localStorage.setItem(TERM_LABELS_KEY, JSON.stringify(termColumnLabels));
+      renderInstructorTable();
+      showToast(`Renamed ${DEFAULT_TERM_LABELS[field]} header to "${cleaned}".`);
+    }
+    function renameExtraQuizColumn(sec, key, nextLabel) {
+      if (termLocked || !sec || !key) return;
+      const list = getSectionExtraQuizzes(sec);
+      const item = list.find(q => q.key === key);
+      if (!item) return;
+      const cleaned = String(nextLabel || "").trim() || item.label;
+      item.label = cleaned;
+      saveExtraQuizzes();
+      renderInstructorTable();
+      showToast(`Renamed quiz column to "${cleaned}".`);
+    }
+
+    async function sha256Hex(text) {
+      const buf = new TextEncoder().encode(String(text));
+      const hash = await crypto.subtle.digest("SHA-256", buf);
+      return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    let cachedPasscodeHash = localStorage.getItem(PASSCODE_HASH_KEY) || "";
+    (async function initPasscodeHash() {
+      if (!cachedPasscodeHash) {
+        const legacy = localStorage.getItem(LEGACY_PASSCODE_KEY);
+        cachedPasscodeHash = await sha256Hex(legacy || DEFAULT_INSTRUCTOR_PASSCODE);
+        localStorage.setItem(PASSCODE_HASH_KEY, cachedPasscodeHash);
+      }
+    })();
+
+    async function verifyPasscodeValue(plain) {
+      const h = await sha256Hex(plain);
+      if (!cachedPasscodeHash) {
+        cachedPasscodeHash = localStorage.getItem(PASSCODE_HASH_KEY) || await sha256Hex(DEFAULT_INSTRUCTOR_PASSCODE);
+      }
+      return h === cachedPasscodeHash;
+    }
+
+    async function changeInstructorPasscode() {
+      const current = prompt("Enter current instructor passcode:");
+      if (current === null) return;
+      if (!(await verifyPasscodeValue(current))) {
+        return showToast("Current passcode is incorrect.");
+      }
+      const next = prompt("Enter new instructor passcode (min 4 chars):");
+      if (next === null) return;
+      if (next.trim().length < 4) {
+        return showToast("Passcode must be at least 4 characters.");
+      }
+      cachedPasscodeHash = await sha256Hex(next.trim());
+      localStorage.setItem(PASSCODE_HASH_KEY, cachedPasscodeHash);
+      showToast("Instructor passcode updated (SHA-256 hashed).");
+    }
+
+    const SECTION_LABELS = {
+      "NSTP 2 - BSMT 1A": "NSTP 2 - BSMT 1A (CWTS, Room C112, SA 1:00PM-4:00PM)",
+      "NSTP 2 - BSMT 1B": "NSTP 2 - BSMT 1B (CWTS, Room C114, SA 1:00PM-4:00PM)",
+      "NSTP 2 - BSPH 1A": "NSTP 2 - BSPH 1A (CWTS, Room C111, SA 8:00AM-11:00AM)",
+      "NSTP 2 - BSPH 1B": "NSTP 2 - BSPH 1B (CWTS, Room C111, SA 8:00AM-11:00AM)",
+      "GE US - BSMT 1A": "GE US - BSMT 1A (Understanding the Self, C114 W 1:00PM-3:00PM / E301 TH 4:00PM-5:00PM)",
+      "GE US - BSMT 1B": "GE US - BSMT 1B (Understanding the Self, C109 M 9:30AM-11:00AM / C114 TH 8:00AM-9:30AM)",
+      "GE Ethics - BSRADTECH 1A": "GE Ethics - BSRADTECH 1A (Ethics, Room C116, F 10:30AM-12:00PM / W 3:00PM-4:30PM)",
+      "GE Ethics - BSRADTECH 1B": "GE Ethics - BSRADTECH 1B (Ethics, Room C112, WF 9:00AM-10:30AM)",
+      "RIZAL - BSRADTECH 1A": "RIZAL - BSRADTECH 1A (Life and Works of Rizal, Room C116, MF 1:00PM-2:30PM)",
+      "RIZAL - BSRADTECH 1B": "RIZAL - BSRADTECH 1B (Life and Works of Rizal, C103 F 2:30PM-4:00PM / C116 TH 2:30PM-4:00PM)",
+      "GE AA - BSN 2B": "GE AA - BSN 2B (Art Appreciation, Room C107, F 8:00AM-9:00AM / T 3:00PM-5:00PM)",
+      "GE AA - BSN 2A": "GE AA - BSN 2A (Art Appreciation, Room C103, TH 10:00AM-12:00PM)",
+      "UTS - BSMT 1A": "UTS - BSMT 1A (Understanding the Self, C114/E301)",
+      "UTS - BSMT 1B": "UTS - BSMT 1B (Understanding the Self, C109/C114)"
+    };
+    const INITIAL_ROSTERS = {
+      "NSTP 2 - BSMT 1A": [
+        { id: "26-0615-245", name: "Abad, Rhieanne Jhine D." },
+        { id: "26-0126-159", name: "Agustin, Flotie Alyssa J." },
+        { id: "26-0482-358", name: "Andres, Pranz Gabriel P." },
+        { id: "26-0549-762", name: "Austria, Kiel Emmanuel P." },
+        { id: "26-0593-646", name: "Bato, Krish Angel" },
+        { id: "26-0338-642", name: "Cabrales, Airish Nicole V." },
+        { id: "26-0187-386", name: "Camiller, Alyhanna Bea A." },
+        { id: "26-0257-252", name: "Capiendo, Ashley Andrea V." },
+        { id: "26-0274-721", name: "Carreon, Kate Nicole S." },
+        { id: "26-0394-735", name: "Cay, Mark Joseph B." },
+        { id: "26-0270-596", name: "Corpuz, Justin Mae C." },
+        { id: "26-0276-376", name: "Custodio, Marcky Rhain C." },
+        { id: "26-0532-655", name: "De Vera, Charlize C." },
+        { id: "26-0380-385", name: "Dela Cruz, Aira Dane" },
+        { id: "26-0170-269", name: "Domingo, Shane Andrei P." },
+        { id: "26-0333-956", name: "Espinoza, Jeeves Clyde A." },
+        { id: "26-0097-473", name: "Esteban, Mariebeth B." },
+        { id: "26-0395-408", name: "Felix, Zaynah Mei R." },
+        { id: "26-0436-577", name: "Flores, Thea Nicole C." },
+        { id: "26-0381-705", name: "Galvan, Austin Aimes B." },
+        { id: "26-0185-184", name: "Gamez, Marjhon D." },
+        { id: "26-0289-284", name: "Granil, Reina Jovelle G." },
+        { id: "26-0374-366", name: "Halago, Caina Jewel C." },
+        { id: "26-0098-978", name: "Lacerna, Princess Hazel Ann P." },
+        { id: "26-0111-197", name: "Layug, Ena Maquelle M." },
+        { id: "26-0117-607", name: "Lobo, Gabriel M." },
+        { id: "26-0409-781", name: "Mendoza, Leonell V." },
+        { id: "26-0352-513", name: "Montealto, Nash P." },
+        { id: "26-0534-513", name: "Ocampo, France Ernest C." },
+        { id: "26-0369-756", name: "Pamintuan, Jasmine D." },
+        { id: "26-0350-377", name: "Pascua, Daniella Divine A." },
+        { id: "26-0607-466", name: "Polintan, Kylle Gwyneth M." },
+        { id: "26-0154-154", name: "Quisoy, Mariah Gwyneth M." },
+        { id: "26-0304-774", name: "Salmos, Monica Louise M." },
+        { id: "26-0109-467", name: "Santos, Princess Linsen Faith E." },
+        { id: "26-0249-274", name: "Sawali, Arianne Jayvel T." },
+        { id: "26-0275-532", name: "Sumaoang, Ma. Saint Kyviel T." },
+        { id: "26-0518-629", name: "Tiangsing, Axelrod D." },
+        { id: "26-0373-107", name: "Tungpalan, Michael John Peter D." },
+        { id: "26-0213-649", name: "Villa, Maria Isabella V." },
+        { id: "26-0196-707", name: "Viscayno, Leanne Mae J." }
+      ],
+      "NSTP 2 - BSMT 1B": [
+        { id: "26-0295-173", name: "Abutin, Luke Fedric P." },
+        { id: "26-0099-271", name: "Agustin, Precious Gwyn S." },
+        { id: "26-0231-138", name: "Balagtas, Charmelle R." },
+        { id: "26-0259-288", name: "Blanco, Paul Ruszelle B." },
+        { id: "26-0101-619", name: "Calacal, Andrea D." },
+        { id: "26-0297-345", name: "Caputol, Ma. Katrina Camille L." },
+        { id: "26-0512-777", name: "Cortez, Ashly Gizel M." },
+        { id: "26-0176-367", name: "De Lara, Raiven C." },
+        { id: "26-0133-886", name: "Dela Cruz, Alethea T." },
+        { id: "26-0356-718", name: "Dela Peña, Janel B." },
+        { id: "26-0491-963", name: "Domacia, Kristen Chloe C." },
+        { id: "26-0330-876", name: "Dupitas, Princess Micaila Z." },
+        { id: "26-0204-611", name: "Estayo, Gian Carlo D." },
+        { id: "26-0128-948", name: "Fernandez, Allysa Jen A." },
+        { id: "26-0542-700", name: "Fukuda, Yuri Michaella G." },
+        { id: "24-0636-962", name: "Gado, Gillian Mae M." },
+        { id: "26-0583-863", name: "Gamata, James Andrei M." },
+        { id: "26-0523-818", name: "Gazmin, Jamilla Rein J." },
+        { id: "26-0401-753", name: "Guerrero, Krysha Fatima P." },
+        { id: "26-0375-200", name: "Hipolito, Ashley M." },
+        { id: "26-0238-371", name: "Lagman, Maria Sophia E." },
+        { id: "26-0339-916", name: "Lomodag, Najmah B." },
+        { id: "26-0250-156", name: "Martelino, Mervin O." },
+        { id: "26-0473-529", name: "Mercado, Marc Leo N." },
+        { id: "26-0114-127", name: "Nacis, Grachiel S." },
+        { id: "26-0305-967", name: "Pangilinan, Kyle Anjelo T." },
+        { id: "26-0318-901", name: "Portacio, Jaiden Michael B." },
+        { id: "26-0239-111", name: "Ramil, Mico Angelo A." },
+        { id: "26-0718-460", name: "Rodriguez, Kiele Jeiah B." },
+        { id: "26-0116-469", name: "Sanguyo, Devenhams A." },
+        { id: "26-0387-243", name: "Sapin, Maria Lourdes S." },
+        { id: "26-0137-872", name: "Serrano, Dsysherry Jenuine P." },
+        { id: "26-0402-204", name: "Valete, John Clifford T." },
+        { id: "26-0514-398", name: "Viray, Kirsten Eunice C." },
+        { id: "26-0267-121", name: "Yumul, Alfher John S." }
+      ],
+      "NSTP 2 - BSPH 1A": [
+        { id: "26-0163-538", name: "Adaoag, Maverick G." },
+        { id: "26-0287-535", name: "Aragon, Jhenica Claire P." },
+        { id: "26-0377-237", name: "Castañeda, Rich T." },
+        { id: "26-0634-803", name: "Daguro, Viktoria Precila G." },
+        { id: "26-0110-343", name: "Dizon, Guenavere Yvone P." },
+        { id: "26-0135-648", name: "Facun, Ainah P." },
+        { id: "26-0172-608", name: "Frivaldo, Kristine Joy V." },
+        { id: "26-0155-124", name: "Garma, Denver Alexis N." },
+        { id: "26-0162-545", name: "Latorza, Lizette G." },
+        { id: "26-0156-104", name: "Lugtu, Irish Nicole B." },
+        { id: "26-0557-379", name: "Macarandas, Juhanah M." },
+        { id: "26-0245-230", name: "Maglaqui, Niorn Kiev E." },
+        { id: "26-0132-619", name: "Mendoza, Denziel Gerard G." },
+        { id: "26-0556-592", name: "Mirasol, Mary Anne Gelli A." },
+        { id: "26-0237-970", name: "Montivergen, Tiffany B." },
+        { id: "26-0540-363", name: "Muldong, Karizaley H." },
+        { id: "26-0215-355", name: "Narvaez, Ezekiel Yvan M." },
+        { id: "26-0149-102", name: "Opada, Axel Aaron B." },
+        { id: "26-0125-176", name: "Otero, Eunice Joy P." },
+        { id: "26-0157-956", name: "Ramos, Zelline Rampage C." },
+        { id: "26-0299-419", name: "Reyes, Annica C." },
+        { id: "26-0118-721", name: "Rivamonte, Jamela F." },
+        { id: "26-0158-469", name: "Rivera, Bianca Kamille" },
+        { id: "26-0268-484", name: "Romero, Tatiana Andrei S." },
+        { id: "26-0222-135", name: "San Andres, Honey Blair R." },
+        { id: "26-0108-312", name: "Santiago, Liann Louise T." },
+        { id: "26-0244-155", name: "Santos, Hannah Kejiah B." },
+        { id: "26-0236-496", name: "Solis, Marcuz Jasper M." },
+        { id: "26-0134-279", name: "Taborlupa, Sheila Jane D." },
+        { id: "26-0663-752", name: "Tacasa, Trish Aczel A." },
+        { id: "26-0292-414", name: "Vicente, Genfrey" }
+      ],
+      "NSTP 2 - BSPH 1B": [
+        { id: "26-0587-748", name: "Ablaza, Kier Patrick Jhay Y." },
+        { id: "26-0548-325", name: "Agbayani, Heart Angel D.V." },
+        { id: "26-0493-536", name: "Aguilar, Aaron" },
+        { id: "26-0351-819", name: "Agustin, Jhasmine B." },
+        { id: "26-0673-167", name: "Agustin, Marcielle Reign L." },
+        { id: "26-0550-981", name: "Albiento, Rian Mara G." },
+        { id: "26-0656-559", name: "Aquino, Jyra M." },
+        { id: "26-0649-875", name: "Baguyo, Joana Marie M." },
+        { id: "26-0520-782", name: "Bilog, Princess Judane A." },
+        { id: "26-0536-880", name: "Borromeo, Ma. Janelle D.J." },
+        { id: "26-0525-478", name: "Castro, Jerico P." },
+        { id: "26-0312-353", name: "Datu, Arielle Laine G." },
+        { id: "26-0492-587", name: "David, Justin Jacob C." },
+        { id: "26-0413-353", name: "De Guzman, Justin Joy B." },
+        { id: "26-0341-490", name: "De Vera, Early M." },
+        { id: "26-0475-807", name: "Dela Cruz, Xander Mik A." },
+        { id: "26-0636-941", name: "Ecle, Lara Cren D." },
+        { id: "26-0513-537", name: "Gamboa, Ashleigh Mye S." },
+        { id: "26-0674-524", name: "Hilario, Shameera Rashmielle E." },
+        { id: "26-0668-977", name: "Liwanag, Jekka Chloe C." },
+        { id: "26-0478-989", name: "Lopez, Marie Nicole D." },
+        { id: "26-0563-229", name: "Medina, Nethalie Vanne D." },
+        { id: "26-0461-583", name: "Ocampo, Joseph Emmanuel A." },
+        { id: "26-0368-371", name: "Pagsanjan, John Zaren D.L." },
+        { id: "26-0444-827", name: "Pascua, Caryl Queen R." },
+        { id: "26-0672-122", name: "Permison, Elizabeth Ann H." },
+        { id: "25-0754-892", name: "Polintan, Rheanne Duffney R." },
+        { id: "26-0576-668", name: "Roque, Shan Jeah A." },
+        { id: "26-0464-146", name: "Salas, Ma. Cassandra B." },
+        { id: "26-0417-859", name: "Santos, Arichelle G." },
+        { id: "26-0403-255", name: "Soriano, Magdalene Joy E." },
+        { id: "26-0611-897", name: "Taberna, Mikylla A." },
+        { id: "26-0501-378", name: "Tomas, Rhon Xyrus S." },
+        { id: "26-0320-355", name: "Tua, Venice Thea C." },
+        { id: "26-0553-250", name: "Yap, Kathline Antonette N." }
+      ],
+      "GE US - BSMT 1A": [
+        { id: "26-0615-245", name: "Abad, Rhieanne Jhine D." },
+        { id: "26-0126-159", name: "Agustin, Flotie Alyssa J." },
+        { id: "26-0482-358", name: "Andres, Pranz Gabriel P." },
+        { id: "26-0549-762", name: "Austria, Kiel Emmanuel P." },
+        { id: "26-0593-646", name: "Bato, Krish Angel" },
+        { id: "26-0338-642", name: "Cabrales, Airish Nicole V." },
+        { id: "26-0187-386", name: "Camiller, Alyhanna Bea A." },
+        { id: "26-0257-252", name: "Capiendo, Ashley Andrea V." },
+        { id: "26-0274-721", name: "Carreon, Kate Nicole S." },
+        { id: "26-0394-735", name: "Cay, Mark Joseph B." },
+        { id: "26-0270-596", name: "Corpuz, Justin Mae C." },
+        { id: "26-0276-376", name: "Custodio, Marcky Rhain C." },
+        { id: "26-0532-655", name: "De Vera, Charlize C." },
+        { id: "26-0380-385", name: "Dela Cruz, Aira Dane" },
+        { id: "26-0625-562", name: "Dela Peña, Sophia Claire I." },
+        { id: "26-0170-269", name: "Domingo, Shane Andrei P." },
+        { id: "26-0333-956", name: "Espinoza, Jeeves Clyde A." },
+        { id: "26-0097-473", name: "Esteban, Mariebeth B." },
+        { id: "26-0395-408", name: "Felix, Zaynah Mei R." },
+        { id: "26-0436-577", name: "Flores, Thea Nicole C." },
+        { id: "26-0381-705", name: "Galvan, Austin Aimes B." },
+        { id: "26-0185-184", name: "Gamez, Marjhon D." },
+        { id: "26-0289-284", name: "Granil, Reina Jovelle G." },
+        { id: "26-0374-366", name: "Halago, Caina Jewel C." },
+        { id: "26-0098-978", name: "Lacerna, Princess Hazel Ann P." },
+        { id: "26-0111-197", name: "Layug, Ena Maquelle M." },
+        { id: "26-0117-607", name: "Lobo, Gabriel M." },
+        { id: "26-0409-781", name: "Mendoza, Leonell V." },
+        { id: "26-0352-513", name: "Montealto, Nash P." },
+        { id: "26-0534-513", name: "Ocampo, France Ernest C." },
+        { id: "26-0369-756", name: "Pamintuan, Jasmine D." },
+        { id: "26-0350-377", name: "Pascua, Daniella Divine A." },
+        { id: "26-0607-466", name: "Polintan, Kylle Gwyneth M." },
+        { id: "26-0154-154", name: "Quisoy, Mariah Gwyneth M." },
+        { id: "26-0304-774", name: "Salmos, Monica Louise M." },
+        { id: "26-0109-467", name: "Santos, Princess Linsen Faith E." },
+        { id: "26-0249-274", name: "Sawali, Arianne Jayvel T." },
+        { id: "26-0275-532", name: "Sumaoang, Ma. Saint Kyviel T." },
+        { id: "26-0518-629", name: "Tiangsing, Axelrod D." },
+        { id: "26-0373-107", name: "Tungpalan, Michael John Peter D." },
+        { id: "26-0213-649", name: "Villa, Maria Isabella V." },
+        { id: "26-0196-707", name: "Viscayno, Leanne Mae J." }
+      ],
+      "GE US - BSMT 1B": [
+        { id: "26-0295-173", name: "Abutin, Luke Fedric P." },
+        { id: "26-0099-271", name: "Agustin, Precious Gwyn S." },
+        { id: "26-0231-138", name: "Balagtas, Charmelle R." },
+        { id: "26-0259-288", name: "Blanco, Paul Ruszelle B." },
+        { id: "26-0101-619", name: "Calacal, Andrea D." },
+        { id: "26-0297-345", name: "Caputol, Ma. Katrina Camille L." },
+        { id: "26-0512-777", name: "Cortez, Ashly Gizel M." },
+        { id: "26-0176-367", name: "De Lara, Raiven C." },
+        { id: "26-0133-886", name: "Dela Cruz, Alethea T." },
+        { id: "26-0356-718", name: "Dela Peña, Janel B." },
+        { id: "26-0491-963", name: "Domacia, Kristen Chloe C." },
+        { id: "26-0330-876", name: "Dupitas, Princess Micaila Z." },
+        { id: "26-0204-611", name: "Estayo, Gian Carlo D." },
+        { id: "26-0128-948", name: "Fernandez, Allysa Jen A." },
+        { id: "26-0542-700", name: "Fukuda, Yuri Michaella G." },
+        { id: "26-0523-818", name: "Gazmin, Jamilla Rein J." },
+        { id: "26-0401-753", name: "Guerrero, Krysha Fatima P." },
+        { id: "26-0375-200", name: "Hipolito, Ashley M." },
+        { id: "26-0238-371", name: "Lagman, Maria Sophia E." },
+        { id: "26-0339-916", name: "Lomodag, Najmah B." },
+        { id: "26-0250-156", name: "Martelino, Mervin O." },
+        { id: "26-0473-529", name: "Mercado, Marc Leo N." },
+        { id: "26-0114-127", name: "Nacis, Grachiel S." },
+        { id: "26-0675-248", name: "Palarca, Benedict Gabriella S." },
+        { id: "26-0305-967", name: "Pangilinan, Kyle Anjelo T." },
+        { id: "25-0548-904", name: "Parado, Daniela Eunice P." },
+        { id: "26-0318-901", name: "Portacio, Jaiden Michael B." },
+        { id: "26-0239-111", name: "Ramil, Mico Angelo A." },
+        { id: "26-0116-469", name: "Sanguyo, Devenhams A." },
+        { id: "26-0387-243", name: "Sapin, Maria Lourdes S." },
+        { id: "26-0137-872", name: "Serrano, Dsysherry Jenuine P." },
+        { id: "26-0402-204", name: "Valete, John Clifford T." },
+        { id: "26-0514-398", name: "Viray, Kirsten Eunice C." },
+        { id: "26-0267-121", name: "Yumul, Alfher John S." }
+      ],
+      "GE Ethics - BSRADTECH 1A": [
+        { id: "26-0252-655", name: "Baga, Sebastian Arkin S." },
+        { id: "26-0131-132", name: "Batacan, Ayesha Lhey T." },
+        { id: "26-0142-195", name: "Bernabe, Gabriel Zaire B." },
+        { id: "26-0206-289", name: "Bernal, Cybrish Neo Y." },
+        { id: "26-0379-254", name: "Bolilan, Jaymart T." },
+        { id: "26-0100-423", name: "Borloza, Loreign Charise G." },
+        { id: "26-0406-980", name: "Briones, Ezekiel John D." },
+        { id: "26-0186-523", name: "Camiller, Ayhessa Leah A." },
+        { id: "26-0106-266", name: "Canlas, Rose Anne V." },
+        { id: "26-0145-706", name: "Castro, Bea Trishia" },
+        { id: "26-0315-679", name: "Cordoba, John Roman B." },
+        { id: "26-0192-909", name: "Cupido, Janelle Jazz V." },
+        { id: "26-0127-372", name: "Dela Cruz, Bianca A." },
+        { id: "26-0140-388", name: "Dula, Alethea Aquie D.C." },
+        { id: "26-0177-397", name: "Estrella, Rachel Leigh D.C." },
+        { id: "26-0286-680", name: "Fernandez, Ice G." },
+        { id: "26-0121-431", name: "Fernandez, Maria Yssabella H." },
+        { id: "26-0340-514", name: "Gaila, Marianelle B." },
+        { id: "26-0362-992", name: "Galedo, Ashley B." },
+        { id: "26-0115-158", name: "Guevarra, Sebastian C." },
+        { id: "26-0147-730", name: "Hezeta, Jean Jybrayle A." },
+        { id: "26-0150-817", name: "Labarda, Bob Marley S." },
+        { id: "26-0262-718", name: "Lanuza, Geosselyn Mae A." },
+        { id: "26-0263-961", name: "Licupa, Glesie Mae A." },
+        { id: "26-0316-428", name: "Manalili, Samantha Ysabelle G." },
+        { id: "26-0190-305", name: "Mantilla, Princess Stephanie L." },
+        { id: "26-0261-979", name: "Morales, Algin R." },
+        { id: "26-0226-892", name: "Okuda, Ichiro S." },
+        { id: "26-0360-388", name: "Ovejera, Alesha Khate S." },
+        { id: "26-0400-761", name: "Payad, Patrick Joshua P." },
+        { id: "26-0178-422", name: "Pico, Neah Deonne" },
+        { id: "26-0189-948", name: "Polante, Sofia Elaiza" },
+        { id: "26-0266-499", name: "Ramil, Cyrill Edvee G." },
+        { id: "26-0288-368", name: "Ramos, Dennise T." },
+        { id: "24-0622-951", name: "Ramos, Justin Ovien P." },
+        { id: "26-0355-758", name: "Rodriguez, Steven Zhyrus B." },
+        { id: "26-0255-661", name: "Rubio, Aloja Queen Rheabelle C." },
+        { id: "26-0146-923", name: "Sagun, Shienne Ashly R." },
+        { id: "26-0136-801", name: "Santos, Klianne Gabrielle B." },
+        { id: "26-0343-832", name: "Sta. Maria, Rolan Jairus B." },
+        { id: "26-0273-445", name: "Sutton, Michael Dane S." },
+        { id: "26-0105-426", name: "Taguines, Dave Cedrick L." },
+        { id: "26-0130-913", name: "Tiangsing, Aldreich Pabven P." },
+        { id: "26-0102-243", name: "Torres, Viannsae L." },
+        { id: "26-0397-566", name: "Tumbaga, Ashley Faye C." },
+        { id: "26-0234-929", name: "Viniegas, Philip Kerl T." },
+        { id: "26-0376-458", name: "Viray, Xzaniel Shaine R." },
+        { id: "26-0174-755", name: "Yongco, Ayisha Loureli F." }
+      ],
+      "GE Ethics - BSRADTECH 1B": [
+        { id: "26-0454-857", name: "Aquino, Shemaiah Azarel P." },
+        { id: "26-0594-607", name: "Ayson, Fiona Keziah P." },
+        { id: "26-0665-299", name: "Bais, Mariesol N." },
+        { id: "26-0498-898", name: "Baysa, Ellysa Mhae S." },
+        { id: "26-0564-584", name: "Bongo, Nikki A." },
+        { id: "26-0472-429", name: "Canlas, Kristina Angelee B." },
+        { id: "26-0659-374", name: "Canlas, Kristine Joy T." },
+        { id: "26-0694-201", name: "Cayabyab, Juzlee D." },
+        { id: "26-0497-869", name: "Cuntrera, Christian Angelo C." },
+        { id: "26-0455-964", name: "Dador, Chester John T." },
+        { id: "26-0599-802", name: "Del Prado, Khurtstein Nichole S." },
+        { id: "26-0609-334", name: "Dizon, Juan Emmanuel S." },
+        { id: "26-0462-989", name: "Jimenez, Rhian Charisse Q." },
+        { id: "26-0578-937", name: "Liwanag, Aljon Jesus N." },
+        { id: "26-0630-199", name: "Luciano, Ehra Jane V." },
+        { id: "26-0466-551", name: "Malgapo, Trixie Mie R." },
+        { id: "26-0646-603", name: "Miranda, Channeil Aaron M." },
+        { id: "26-0515-311", name: "Moreno, Athena Ysabelle C." },
+        { id: "26-0484-403", name: "Nuqui, Siegfred Troy P." },
+        { id: "26-0453-310", name: "Ocampo, Jarred" },
+        { id: "26-0580-840", name: "Pauco, Sophia Garnet P." },
+        { id: "26-0385-735", name: "Pilar, Alteyah Mari M." },
+        { id: "26-0528-478", name: "Ponce, Jnash Adriane" },
+        { id: "26-0416-629", name: "Rivera, Mei Jin" },
+        { id: "26-0531-762", name: "Roque, Richard Jayson Jr. D." },
+        { id: "26-0631-673", name: "Sanchez, Emanuel Ivan D." },
+        { id: "26-0494-775", name: "Tiamzon, Aubrey J." },
+        { id: "26-0500-287", name: "Toledo, Cyrus Ezekiel T." },
+        { id: "26-0396-340", name: "Velasco, Ella Mae N." },
+        { id: "26-0682-743", name: "Versoza, Aaron Dale R." },
+        { id: "26-0465-262", name: "Yadao, Louwielyn M." },
+        { id: "26-0598-182", name: "Yumul, Erika Adrianna H." }
+      ],
+      "RIZAL - BSRADTECH 1A": [
+        { id: "26-0252-655", name: "Baga, Sebastian Arkin S." },
+        { id: "26-0131-132", name: "Batacan, Ayesha Lhey T." },
+        { id: "26-0142-195", name: "Bernabe, Gabriel Zaire B." },
+        { id: "26-0206-289", name: "Bernal, Cybrish Neo Y." },
+        { id: "26-0379-254", name: "Bolilan, Jaymart T." },
+        { id: "26-0100-423", name: "Borloza, Loreign Charise G." },
+        { id: "26-0406-980", name: "Briones, Ezekiel John D." },
+        { id: "26-0186-523", name: "Camiller, Ayhessa Leah A." },
+        { id: "26-0106-266", name: "Canlas, Rose Anne V." },
+        { id: "26-0145-706", name: "Castro, Bea Trishia" },
+        { id: "26-0315-679", name: "Cordoba, John Roman B." },
+        { id: "26-0192-909", name: "Cupido, Janelle Jazz V." },
+        { id: "26-0127-372", name: "Dela Cruz, Bianca A." },
+        { id: "26-0140-388", name: "Dula, Alethea Aquie D.C." },
+        { id: "26-0177-397", name: "Estrella, Rachel Leigh D.C." },
+        { id: "26-0286-680", name: "Fernandez, Ice G." },
+        { id: "26-0121-431", name: "Fernandez, Maria Yssabella H." },
+        { id: "26-0340-514", name: "Gaila, Marianelle B." },
+        { id: "26-0362-992", name: "Galedo, Ashley B." },
+        { id: "26-0115-158", name: "Guevarra, Sebastian C." },
+        { id: "26-0147-730", name: "Hezeta, Jean Jybrayle A." },
+        { id: "26-0150-817", name: "Labarda, Bob Marley S." },
+        { id: "26-0262-718", name: "Lanuza, Geosselyn Mae A." },
+        { id: "26-0263-961", name: "Licupa, Glesie Mae A." },
+        { id: "26-0316-428", name: "Manalili, Samantha Ysabelle G." },
+        { id: "26-0190-305", name: "Mantilla, Princess Stephanie L." },
+        { id: "26-0261-979", name: "Morales, Algin R." },
+        { id: "26-0226-892", name: "Okuda, Ichiro S." },
+        { id: "26-0360-388", name: "Ovejera, Alesha Khate S." },
+        { id: "26-0400-761", name: "Payad, Patrick Joshua P." },
+        { id: "26-0178-422", name: "Pico, Neah Deonne" },
+        { id: "26-0189-948", name: "Polante, Sofia Elaiza" },
+        { id: "26-0266-499", name: "Ramil, Cyrill Edvee G." },
+        { id: "26-0288-368", name: "Ramos, Dennise T." },
+        { id: "24-0622-951", name: "Ramos, Justin Ovien P." },
+        { id: "26-0355-758", name: "Rodriguez, Steven Zhyrus B." },
+        { id: "26-0255-661", name: "Rubio, Aloja Queen Rheabelle C." },
+        { id: "26-0146-923", name: "Sagun, Shienne Ashly R." },
+        { id: "26-0136-801", name: "Santos, Klianne Gabrielle B." },
+        { id: "26-0343-832", name: "Sta. Maria, Rolan Jairus B." },
+        { id: "26-0273-445", name: "Sutton, Michael Dane S." },
+        { id: "26-0105-426", name: "Taguines, Dave Cedrick L." },
+        { id: "26-0130-913", name: "Tiangsing, Aldreich Pabven P." },
+        { id: "26-0102-243", name: "Torres, Viannsae L." },
+        { id: "26-0397-566", name: "Tumbaga, Ashley Faye C." },
+        { id: "26-0234-929", name: "Viniegas, Philip Kerl T." },
+        { id: "26-0376-458", name: "Viray, Xzaniel Shaine R." },
+        { id: "26-0174-755", name: "Yongco, Ayisha Loureli F." }
+      ],
+      "RIZAL - BSRADTECH 1B": [
+        { id: "26-0454-857", name: "Aquino, Shemaiah Azarel P." },
+        { id: "26-0594-607", name: "Ayson, Fiona Keziah P." },
+        { id: "26-0665-299", name: "Bais, Mariesol N." },
+        { id: "26-0498-898", name: "Baysa, Ellysa Mhae S." },
+        { id: "26-0564-584", name: "Bongo, Nikki A." },
+        { id: "26-0472-429", name: "Canlas, Kristina Angelee B." },
+        { id: "26-0659-374", name: "Canlas, Kristine Joy T." },
+        { id: "26-0437-771", name: "Cardinoza, Raysen V." },
+        { id: "26-0497-869", name: "Cuntrera, Christian Angelo C." },
+        { id: "26-0455-964", name: "Dador, Chester John T." },
+        { id: "26-0599-802", name: "Del Prado, Khurtstein Nichole S." },
+        { id: "26-0609-334", name: "Dizon, Juan Emmanuel S." },
+        { id: "26-0618-440", name: "Fariñas, Jhulian Carlos T." },
+        { id: "23-0589-486", name: "Honor, Jane C." },
+        { id: "26-0462-989", name: "Jimenez, Rhian Charisse Q." },
+        { id: "26-0693-922", name: "Kameni, Princess Siaken B." },
+        { id: "26-0578-937", name: "Liwanag, Aljon Jesus N." },
+        { id: "26-0630-199", name: "Luciano, Ehra Jane V." },
+        { id: "26-0152-119", name: "Macalino, Gucci G." },
+        { id: "26-0466-551", name: "Malgapo, Trixie Mie R." },
+        { id: "26-0646-603", name: "Miranda, Channeil Aaron M." },
+        { id: "26-0515-311", name: "Moreno, Athena Ysabelle C." },
+        { id: "26-0484-403", name: "Nuqui, Siegfred Troy P." },
+        { id: "26-0453-310", name: "Ocampo, Jarred" },
+        { id: "26-0580-840", name: "Pauco, Sophia Garnet P." },
+        { id: "26-0385-735", name: "Pilar, Alteyah Mari M." },
+        { id: "26-0528-478", name: "Ponce, Jnash Adriane" },
+        { id: "26-0416-629", name: "Rivera, Mei Jin" },
+        { id: "26-0531-762", name: "Roque, Richard Jayson Jr. D." },
+        { id: "26-0631-673", name: "Sanchez, Emanuel Ivan D." },
+        { id: "26-0365-952", name: "Tan, Princess Reeze M." },
+        { id: "26-0494-775", name: "Tiamzon, Aubrey J." },
+        { id: "26-0500-287", name: "Toledo, Cyrus Ezekiel T." },
+        { id: "26-0396-340", name: "Velasco, Ella Mae N." },
+        { id: "26-0682-743", name: "Versoza, Aaron Dale R." },
+        { id: "26-0465-262", name: "Yadao, Louwielyn M." }
+      ],
+      "GE AA - BSN 2B": [
+        { id: "25-0211-750", name: "Bachini, Pholeene Jazmin A." },
+        { id: "25-0456-515", name: "Balbarez, Fileona Eunice G." },
+        { id: "25-0168-134", name: "Bondoc, Kristinne Rose F." },
+        { id: "25-0447-764", name: "Briones, Krystelle B." },
+        { id: "25-0209-840", name: "Bueno, Marian Denise J." },
+        { id: "25-0198-409", name: "Capitulo, Bryan B." },
+        { id: "26-0679-605", name: "Daet, Ishael Daniel O." },
+        { id: "25-0375-132", name: "Dizon, Melvin Leo E." },
+        { id: "25-0373-774", name: "Estillore, Jasmin T." },
+        { id: "25-0569-782", name: "Gabriel, James Maverick E." },
+        { id: "25-0442-357", name: "Galang, Kristine Kyle" },
+        { id: "25-0212-699", name: "Gamboa, Jezzlene Miles A." },
+        { id: "25-0510-602", name: "Gutierrez, Jen Irish M." },
+        { id: "25-0319-339", name: "Lagman, Julianne Lihua S." },
+        { id: "25-0465-167", name: "Lanuza, Matthew C." },
+        { id: "25-0247-451", name: "Legaspi, Joshua M." },
+        { id: "25-0716-342", name: "Libay, Jommel D." },
+        { id: "25-0483-637", name: "Libunao, Jasmine L." },
+        { id: "25-0263-757", name: "Macapinlac Jr., Rolando M." },
+        { id: "25-0455-786", name: "Mallari, Eiram Franchezca C." },
+        { id: "25-0460-749", name: "Manalo, Lance Jelo F." },
+        { id: "25-0490-224", name: "Mendoza, Inna Bernadine R." },
+        { id: "25-0565-475", name: "Pangan, Kyle Angelo" },
+        { id: "25-0624-920", name: "Pascual, Sophia Alessandra M." },
+        { id: "25-0405-374", name: "Pasion, Maureen L." },
+        { id: "26-0687-588", name: "Pilapil, Jude Amdre P." },
+        { id: "25-0429-975", name: "Puno, Sophia Angela" },
+        { id: "25-0203-496", name: "Quiambao, Camilla L." },
+        { id: "25-0491-611", name: "Ramil, Ara Venice M." },
+        { id: "25-0506-781", name: "Ramos, Rania Victoria R." },
+        { id: "25-0384-198", name: "Rivera, Shawn Timothy A." },
+        { id: "25-0448-618", name: "Romeon, Denise Martha S." },
+        { id: "25-0334-794", name: "Santiago, Dianna Mei G." },
+        { id: "25-0444-231", name: "Sigua, Jill Bianca M." },
+        { id: "25-0215-525", name: "Soriaga, Edrian Mitch R." },
+        { id: "25-0475-634", name: "Supnet, Loraine B." },
+        { id: "25-0187-482", name: "Tadeo, Miguel Enrico N." },
+        { id: "25-0195-927", name: "Tinasas, Edward Guilford L." },
+        { id: "25-0482-912", name: "Usigan, Lorraine Jane" },
+        { id: "25-0639-524", name: "Valencia, Prestine Mae M." },
+        { id: "25-0529-149", name: "Valete, Czekaina Faye G." },
+        { id: "25-0362-954", name: "Yongco, Lorea B." },
+        { id: "25-0394-587", name: "Zipagan, Ramon Angelo M." }
+      ],
+      "GE AA - BSN 2A": [
+        { id: "25-0236-983", name: "Abaco, Dean Ashly R." },
+        { id: "26-0660-919", name: "Abilla, Paul Joshua F." },
+        { id: "25-0735-439", name: "Balaba, Christine Mae S." },
+        { id: "25-0712-765", name: "Balingit, Elaine L." },
+        { id: "25-0365-680", name: "Bandola, Reagan Carl J." },
+        { id: "25-0346-219", name: "Baroja, Xandra Celine I." },
+        { id: "25-0300-334", name: "Blanco, Amyra Jane T." },
+        { id: "25-0291-190", name: "Cabalu, Justin Carl Y." },
+        { id: "25-0398-568", name: "Canlas, Arjen Mikaela C." },
+        { id: "25-0531-586", name: "Capian, Ysea Jarex G." },
+        { id: "25-0558-239", name: "Cardona, Jannessa Faye V." },
+        { id: "24-0690-126", name: "Carlos, Enrique Timothy D." },
+        { id: "25-0580-776", name: "Castro, Ma. Trisha G." },
+        { id: "25-0702-291", name: "Concepcion, Kate Ashley N." },
+        { id: "25-0201-554", name: "Corpuz, Kyla Shane F." },
+        { id: "25-0675-712", name: "Cueva, Julyan Phillip G." },
+        { id: "25-0484-393", name: "Facun, Jan Ellisha Twain W." },
+        { id: "25-0760-602", name: "Gray, Earl Justin G." },
+        { id: "25-0509-164", name: "Guerrero, Nathalie Joy M." },
+        { id: "25-0433-279", name: "Hilario, Angela S." },
+        { id: "26-0693-922", name: "Kameni, Princess Siaken B." },
+        { id: "25-0476-700", name: "Lagman, Charles Vincent C." },
+        { id: "25-0417-209", name: "Lanuza, Roxanne T." },
+        { id: "25-0408-747", name: "Libatique, Dylan G." },
+        { id: "24-0313-989", name: "Lumba, Renniel D.C." },
+        { id: "25-0390-637", name: "Maglalang, Maron R." },
+        { id: "25-0363-377", name: "Manayan, Francine Yvonne S." },
+        { id: "25-0402-215", name: "Mariano, Ruiz R." },
+        { id: "25-0552-337", name: "Martinez, Reeyal Angel P." },
+        { id: "25-0443-270", name: "Nagum, Hyrum Dominic Kristoff A." },
+        { id: "25-0526-405", name: "Navarro, Kate M." },
+        { id: "25-0493-627", name: "Nuqui, Geornina Fatima M." },
+        { id: "25-0464-146", name: "Onofre, Angelica C." },
+        { id: "25-0541-679", name: "Payang, Lorraine E." },
+        { id: "25-0188-110", name: "Quiambao, Hannah S." },
+        { id: "25-0468-920", name: "Rayray, Shiela Mae A." },
+        { id: "26-0680-780", name: "Reyes, Dominic E." },
+        { id: "25-0749-922", name: "Sagut, Danica C." },
+        { id: "25-0567-600", name: "Salvador, Ruzzel C." },
+        { id: "25-0317-560", name: "Sio, Ma. Clarizel A." },
+        { id: "24-0475-161", name: "Sison, Rainier Gian D." },
+        { id: "25-0387-868", name: "Suarez, Azcialyn Nicole Angela V." },
+        { id: "25-0485-276", name: "Tipay, Luriel Mae C." },
+        { id: "25-0184-758", name: "Ulzame, Rheanne Joy E." },
+        { id: "25-0418-529", name: "Ventura, Ace Bradley D.C." },
+        { id: "25-0717-997", name: "Yalung, Tanya Margarette D." }
+      ],
+      "UTS - BSMT 1A": [
+        { id: "26-0615-245", name: "Abad, Rhieanne Jhine D." },
+        { id: "26-0126-159", name: "Agustin, Flotie Alyssa J." },
+        { id: "26-0482-358", name: "Andres, Pranz Gabriel P." },
+        { id: "26-0549-762", name: "Austria, Kiel Emmanuel P." },
+        { id: "26-0593-646", name: "Bato, Krish Angel" },
+        { id: "26-0338-642", name: "Cabrales, Airish Nicole V." },
+        { id: "26-0187-386", name: "Camiller, Alyhanna Bea A." },
+        { id: "26-0257-252", name: "Capiendo, Ashley Andrea V." },
+        { id: "26-0274-721", name: "Carreon, Kate Nicole S." },
+        { id: "26-0394-735", name: "Cay, Mark Joseph B." },
+        { id: "26-0270-596", name: "Corpuz, Justin Mae C." },
+        { id: "26-0276-376", name: "Custodio, Marcky Rhain C." },
+        { id: "26-0532-655", name: "De Vera, Charlize C." },
+        { id: "26-0380-385", name: "Dela Cruz, Aira Dane" },
+        { id: "26-0625-562", name: "Dela Peña, Sophia Claire I." },
+        { id: "26-0170-269", name: "Domingo, Shane Andrei P." },
+        { id: "26-0333-956", name: "Espinoza, Jeeves Clyde A." },
+        { id: "26-0097-473", name: "Esteban, Mariebeth B." },
+        { id: "26-0395-408", name: "Felix, Zaynah Mei R." },
+        { id: "26-0436-577", name: "Flores, Thea Nicole C." },
+        { id: "26-0381-705", name: "Galvan, Austin Aimes B." },
+        { id: "26-0185-184", name: "Gamez, Marjhon D." },
+        { id: "26-0289-284", name: "Granil, Reina Jovelle G." },
+        { id: "26-0374-366", name: "Halago, Caina Jewel C." },
+        { id: "26-0098-978", name: "Lacerna, Princess Hazel Ann P." },
+        { id: "26-0111-197", name: "Layug, Ena Maquelle M." },
+        { id: "26-0117-607", name: "Lobo, Gabriel M." },
+        { id: "26-0409-781", name: "Mendoza, Leonell V." },
+        { id: "26-0352-513", name: "Montealto, Nash P." },
+        { id: "26-0534-513", name: "Ocampo, France Ernest C." },
+        { id: "26-0369-756", name: "Pamintuan, Jasmine D." },
+        { id: "26-0350-377", name: "Pascua, Daniella Divine A." },
+        { id: "26-0607-466", name: "Polintan, Kylle Gwyneth M." },
+        { id: "26-0154-154", name: "Quisoy, Mariah Gwyneth M." },
+        { id: "26-0304-774", name: "Salmos, Monica Louise M." },
+        { id: "26-0109-467", name: "Santos, Princess Linsen Faith E." },
+        { id: "26-0249-274", name: "Sawali, Arianne Jayvel T." },
+        { id: "26-0275-532", name: "Sumaoang, Ma. Saint Kyviel T." },
+        { id: "26-0518-629", name: "Tiangsing, Axelrod D." },
+        { id: "26-0373-107", name: "Tungpalan, Michael John Peter D." },
+        { id: "26-0213-649", name: "Villa, Maria Isabella V." },
+        { id: "26-0196-707", name: "Viscayno, Leanne Mae J." }
+      ],
+      "UTS - BSMT 1B": [
+        { id: "26-0295-173", name: "Abutin, Luke Fedric P." },
+        { id: "26-0099-271", name: "Agustin, Precious Gwyn S." },
+        { id: "26-0231-138", name: "Balagtas, Charmelle R." },
+        { id: "26-0259-288", name: "Blanco, Paul Ruszelle B." },
+        { id: "26-0101-619", name: "Calacal, Andrea D." },
+        { id: "26-0297-345", name: "Caputol, Ma. Katrina Camille L." },
+        { id: "26-0512-777", name: "Cortez, Ashly Gizel M." },
+        { id: "26-0176-367", name: "De Lara, Raiven C." },
+        { id: "26-0133-886", name: "Dela Cruz, Alethea T." },
+        { id: "26-0356-718", name: "Dela Peña, Janel B." },
+        { id: "26-0491-963", name: "Domacia, Kristen Chloe C." },
+        { id: "26-0330-876", name: "Dupitas, Princess Micaila Z." },
+        { id: "26-0204-611", name: "Estayo, Gian Carlo D." },
+        { id: "26-0128-948", name: "Fernandez, Allysa Jen A." },
+        { id: "26-0542-700", name: "Fukuda, Yuri Michaella G." },
+        { id: "26-0523-818", name: "Gazmin, Jamilla Rein J." },
+        { id: "26-0401-753", name: "Guerrero, Krysha Fatima P." },
+        { id: "26-0375-200", name: "Hipolito, Ashley M." },
+        { id: "26-0238-371", name: "Lagman, Maria Sophia E." },
+        { id: "26-0339-916", name: "Lomodag, Najmah B." },
+        { id: "26-0250-156", name: "Martelino, Mervin O." },
+        { id: "26-0473-529", name: "Mercado, Marc Leo N." },
+        { id: "26-0114-127", name: "Nacis, Grachiel S." },
+        { id: "26-0675-248", name: "Palarca, Benedict Gabriella S." },
+        { id: "26-0305-967", name: "Pangilinan, Kyle Anjelo T." },
+        { id: "25-0548-904", name: "Parado, Daniela Eunice P." },
+        { id: "26-0318-901", name: "Portacio, Jaiden Michael B." },
+        { id: "26-0239-111", name: "Ramil, Mico Angelo A." },
+        { id: "26-0116-469", name: "Sanguyo, Devenhams A." },
+        { id: "26-0387-243", name: "Sapin, Maria Lourdes S." },
+        { id: "26-0137-872", name: "Serrano, Dsysherry Jenuine P." },
+        { id: "26-0402-204", name: "Valete, John Clifford T." },
+        { id: "26-0514-398", name: "Viray, Kirsten Eunice C." },
+        { id: "26-0267-121", name: "Yumul, Alfher John S." }
+      ]
+    };
+
+    function createDefaultStudent(base) {
+      return {
+        id: base.id,
+        name: base.name,
+        password: "1234",
+        attendance: 0, participation: 0,
+        q1: 0, q2: 0, prelim: 0,
+        q3: 0, q4: 0, midterm: 0,
+        q5: 0, q6: 0, final: 0
+      };
+    }
+
+    function loadRoster() {
+      const saved = localStorage.getItem(ROSTER_KEY);
+      if (saved) {
+        try { const p = JSON.parse(saved); if (p && typeof p === "object") return p; } catch (e) {}
+      }
+      const legacy = localStorage.getItem("cldh_student_portal_roster_v1");
+      if (legacy) {
+        try { const p = JSON.parse(legacy); if (p && typeof p === "object") return p; } catch (e) {}
+      }
+      return JSON.parse(JSON.stringify(INITIAL_ROSTERS));
+    }
+
+    function loadData() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        try { const p = JSON.parse(saved); if (p && typeof p === "object") return p; } catch (e) {}
+      }
+      const v25 = localStorage.getItem("cldh_student_portal_data_v25");
+      if (v25) {
+        try { const p = JSON.parse(v25); if (p && typeof p === "object") { migrationNotice = "Migrated local student data from v25 into v27."; return p; } } catch (e) {}
+      }
+      const legacy = localStorage.getItem("cldh_student_portal_data_v15");
+      if (legacy) {
+        try { const p = JSON.parse(legacy); if (p && typeof p === "object") { migrationNotice = "Migrated legacy v15 student data into v27."; return p; } } catch (e) {}
+      }
+      const roster = loadRoster();
+      const db = {};
+      for (const sec in roster) db[sec] = (roster[sec] || []).map(createDefaultStudent);
+      return db;
+    }
+
+    function loadRequests() {
+      const saved = localStorage.getItem(REQUESTS_KEY) || localStorage.getItem("cldh_password_requests_v15");
+      if (saved) {
+        try { const p = JSON.parse(saved); if (Array.isArray(p)) return p; } catch (e) {}
+      }
+      return [];
+    }
+
+    let activeRoster = loadRoster();
+    let portalData = loadData();
+    let passwordRequests = loadRequests();
+    let termLocked = localStorage.getItem(LOCK_KEY) === "1";
+    let forcePwdChange = localStorage.getItem(FORCE_PWD_KEY) === "1";
+    let clampScores = localStorage.getItem(CLAMP_KEY) === "1";
+    let sectionMaxScores = (function() {
+      try {
+        const p = JSON.parse(localStorage.getItem(SECTION_MAX_KEY) || "{}");
+        return p && typeof p === "object" ? p : {};
+      } catch (e) { return {}; }
+    })();
+    let editUndoStack = [];
+    let migrationNotice = "";
+    let showPasswords = false;
+    let lastDeleted = null;
+    let lastResetSnapshot = null;
+    let extraQuizzes = (function() {
+      try {
+        const p = JSON.parse(localStorage.getItem(EXTRA_QUIZZES_KEY) || "{}");
+        return p && typeof p === "object" ? p : {};
+      } catch (e) { return {}; }
+    })();
+    let isDirty = false;
+    let pendingForceLogin = null;
+
+    function markDirty(dirty = true) {
+      isDirty = dirty;
+      const badge = document.getElementById("save-status-badge");
+      if (!badge) return;
+      if (dirty) {
+        badge.textContent = "Unsaved edits";
+        badge.className = "px-2 py-0.5 text-[11px] font-semibold rounded-full bg-amber-100 text-amber-800";
+      } else {
+        badge.textContent = "Saved locally";
+        badge.className = "px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-800";
+      }
+    }
+
+    function saveRoster() { localStorage.setItem(ROSTER_KEY, JSON.stringify(activeRoster)); scheduleCloudPush(); }
+    function saveData() { localStorage.setItem(STORAGE_KEY, JSON.stringify(portalData)); markDirty(false); scheduleCloudPush(); }
+    function saveRequests() {
+      localStorage.setItem(REQUESTS_KEY, JSON.stringify(passwordRequests));
+      const el = document.getElementById("req-count");
+      if (el) el.textContent = passwordRequests.length;
+      scheduleCloudPush();
+    }
+
+    function toggleForcePwdChange(val) {
+      forcePwdChange = Boolean(val);
+      localStorage.setItem(FORCE_PWD_KEY, forcePwdChange ? "1" : "0");
+      showToast(forcePwdChange ? "Force 1234 password reset enabled." : "Force 1234 password reset disabled.");
+    }
+
+    function getSectionNames() {
+      return Array.from(new Set([...Object.keys(activeRoster || {}), ...Object.keys(portalData || {})]));
+    }
+
+    function computeTotal(s) {
+      return SCORE_FIELDS.reduce((sum, k) => sum + (Number(s[k]) || 0), 0);
+    }
+
+    function clampPct(val) {
+      return Math.max(0, Math.min(100, Number(val) || 0));
+    }
+
+
+    function getSectionMax(sec) {
+      const custom = sectionMaxScores[sec] || {};
+      const out = {};
+      SCORE_FIELDS.forEach(f => {
+        const v = Number(custom[f]);
+        out[f] = Number.isFinite(v) && v > 0 ? v : MAX_SCORES[f];
+      });
+      return out;
+    }
+
+    function saveSectionMaxScores() {
+      localStorage.setItem(SECTION_MAX_KEY, JSON.stringify(sectionMaxScores));
+      scheduleCloudPush();
+    }
+
+    function updateSectionMaxField(field, val) {
+      const sec = document.getElementById("inst-section").value;
+      if (!sec) return;
+      const num = Math.max(1, Number(val) || MAX_SCORES[field]);
+      sectionMaxScores[sec] = Object.assign({}, getSectionMax(sec), { [field]: num });
+      saveSectionMaxScores();
+      renderInstructorTable();
+      showToast(`Updated ${field.toUpperCase()} max to ${num} for ${sec}.`);
+    }
+
+    function resetSectionMaxScores() {
+      const sec = document.getElementById("inst-section").value;
+      if (!sec) return;
+      delete sectionMaxScores[sec];
+      saveSectionMaxScores();
+      renderInstructorTable();
+      showToast(`Reset max scores for ${sec} to defaults.`);
+    }
+
+    function toggleClampScores(enabled) {
+      clampScores = Boolean(enabled);
+      localStorage.setItem(CLAMP_KEY, clampScores ? "1" : "0");
+      showToast(clampScores ? "Score clamping enabled." : "Score clamping off (warnings only).");
+    }
+
+    function pushEditUndo(sec, sid, field, prevVal) {
+      editUndoStack.push({ sec, sid, field, prevVal });
+      if (editUndoStack.length > 30) editUndoStack.shift();
+      const btn = document.getElementById("undo-edit-btn");
+      if (btn) btn.disabled = editUndoStack.length === 0;
+    }
+
+    function undoLastEdit() {
+      const entry = editUndoStack.pop();
+      const btn = document.getElementById("undo-edit-btn");
+      if (btn) btn.disabled = editUndoStack.length === 0;
+      if (!entry) return;
+      const idx = findStudentIndexById(entry.sec, entry.sid);
+      if (idx === -1) return;
+      if (String(entry.field).startsWith("extra:")) {
+        const ek = entry.field.slice(6);
+        portalData[entry.sec][idx].extraScores = portalData[entry.sec][idx].extraScores || {};
+        portalData[entry.sec][idx].extraScores[ek] = entry.prevVal;
+      } else {
+        portalData[entry.sec][idx][entry.field] = entry.prevVal;
+      }
+      if (entry.field === "name" && Array.isArray(activeRoster[entry.sec])) {
+        const r = activeRoster[entry.sec].find(x => x.id === entry.sid);
+        if (r) { r.name = entry.prevVal; saveRoster(); }
+      }
+      saveData();
+      populateSectionSelects(entry.sec);
+      renderInstructorTable();
+      renderRequestsList();
+      showToast(`Undid edit to ${entry.field}.`);
+    }
+
+    function computeIdAudit(sec) {
+      const students = portalData[sec] || [];
+      const seenSec = new Set();
+      const dupSecIds = new Set();
+      students.forEach(s => {
+        const k = String(s.id).toLowerCase();
+        if (seenSec.has(k)) dupSecIds.add(k);
+        seenSec.add(k);
+      });
+      const sharedCrossIds = new Set();
+      students.forEach(s => {
+        const k = String(s.id).toLowerCase();
+        for (const otherSec in portalData) {
+          if (otherSec === sec) continue;
+          if ((portalData[otherSec] || []).some(o => String(o.id).toLowerCase() === k)) {
+            sharedCrossIds.add(k);
+          }
+        }
+      });
+      return { dupSecIds, sharedCrossIds };
+    }
+
+    function dismissMigrationBanner() {
+      localStorage.setItem(MIGRATION_DISMISSED_KEY, "1");
+      document.getElementById("migration-banner").classList.add("hidden");
+    }
+
+    function renderMigrationBanner() {
+      const banner = document.getElementById("migration-banner");
+      const textEl = document.getElementById("migration-banner-text");
+      if (!banner || !textEl) return;
+      if (migrationNotice && localStorage.getItem(MIGRATION_DISMISSED_KEY) !== "1") {
+        textEl.textContent = migrationNotice;
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+
+
+    function getSectionExtraQuizzes(sec) {
+      const list = extraQuizzes[sec];
+      return Array.isArray(list) ? list : [];
+    }
+
+    function saveExtraQuizzes() {
+      localStorage.setItem(EXTRA_QUIZZES_KEY, JSON.stringify(extraQuizzes));
+      scheduleCloudPush();
+    }
+
+    function addExtraQuizColumn() {
+      if (termLocked) return showToast("Term is locked.");
+      const sec = document.getElementById("inst-section").value;
+      if (!sec) return showToast("Select a section first.");
+      const termChoice = (prompt("Which term does this extra quiz belong to? (prelim, midterm, or final)", "prelim") || "").trim().toLowerCase();
+      const term = ["prelim", "midterm", "final"].includes(termChoice) ? termChoice : "prelim";
+      const current = getSectionExtraQuizzes(sec);
+      const nextNum = current.length + 1;
+      const labelInput = prompt("Quiz column label (e.g., Q7, Quiz 3):", `Q${6 + nextNum}`);
+      if (labelInput === null) return;
+      const label = labelInput.trim() || `Q${6 + nextNum}`;
+      const maxInput = prompt("Max score for this quiz:", "30");
+      if (maxInput === null) return;
+      const maxScore = Math.max(1, Number(maxInput) || 30);
+      const key = `eq_${Date.now().toString(36)}_${nextNum}`;
+      extraQuizzes[sec] = [...current, { key, label, term, max: maxScore }];
+      saveExtraQuizzes();
+      renderInstructorTable();
+      showToast(`Added ${label} (${term.toUpperCase()}, max ${maxScore}) to ${sec}.`);
+    }
+
+    function removeExtraQuizColumn(sec, key) {
+      if (termLocked) return showToast("Term is locked.");
+      const current = getSectionExtraQuizzes(sec);
+      const target = current.find(q => q.key === key);
+      if (!target || !confirm(`Remove extra quiz column "${target.label}" and its scores for ${sec}?`)) return;
+      extraQuizzes[sec] = current.filter(q => q.key !== key);
+      saveExtraQuizzes();
+      (portalData[sec] || []).forEach(s => {
+        if (s.extraScores && Object.prototype.hasOwnProperty.call(s.extraScores, key)) {
+          delete s.extraScores[key];
+        }
+      });
+      saveData();
+      renderInstructorTable();
+      showToast(`Removed ${target.label}.`);
+    }
+
+    function updateExtraScoreById(sec, sid, key, val) {
+      if (termLocked) return;
+      const idx = findStudentIndexById(sec, sid);
+      if (idx === -1) return;
+      const qDef = getSectionExtraQuizzes(sec).find(q => q.key === key);
+      const cap = qDef ? qDef.max : 30;
+      let num = Math.max(0, Number(val) || 0);
+      if (clampScores && num > cap) num = cap;
+      const student = portalData[sec][idx];
+      student.extraScores = student.extraScores || {};
+      const prev = Number(student.extraScores[key]) || 0;
+      editUndoStack.push({ sec, sid, field: `extra:${key}`, prevVal: prev });
+      if (editUndoStack.length > 30) editUndoStack.shift();
+      const undoBtn = document.getElementById("undo-edit-btn");
+      if (undoBtn) undoBtn.disabled = false;
+      student.extraScores[key] = num;
+      saveData();
+      renderInstructorTable();
+    }
+
+    function computeTermGrades(s) {
+      const att = Number(s.attendance) || 0;
+      const part = Number(s.participation) || 0;
+      const q1 = Number(s.q1) || 0;
+      const q2 = Number(s.q2) || 0;
+      const prelimExam = Number(s.prelim) || 0;
+      const q3 = Number(s.q3) || 0;
+      const q4 = Number(s.q4) || 0;
+      const midtermExam = Number(s.midterm) || 0;
+      const q5 = Number(s.q5) || 0;
+      const q6 = Number(s.q6) || 0;
+      const finalExam = Number(s.final) || 0;
+
+      const maxMap = (s && s._sectionMax) || MAX_SCORES;
+      const eqList = Array.isArray(s && s._extraQuizzes) ? s._extraQuizzes : [];
+      const eqScores = (s && s.extraScores) || {};
+      const sumExtra = (term) => eqList.filter(q => q.term === term).reduce((acc, q) => ({
+        score: acc.score + (Number(eqScores[q.key]) || 0),
+        max: acc.max + (Number(q.max) || 0)
+      }), { score: 0, max: 0 });
+      const eqP = sumExtra("prelim");
+      const eqM = sumExtra("midterm");
+      const eqF = sumExtra("final");
+
+      // Class Standing ratings scaled to 0-100% per term
+      const prelimCS = clampPct(((att + part + q1 + q2 + eqP.score) / (maxMap.attendance + maxMap.participation + maxMap.q1 + maxMap.q2 + eqP.max)) * 100);
+      const prelimExamRating = clampPct((prelimExam / maxMap.prelim) * 100);
+      const prelimGrade = ((prelimCS * 2) + prelimExamRating) / 3;
+
+      const midtermCS = clampPct(((att + part + q3 + q4 + eqM.score) / (maxMap.attendance + maxMap.participation + maxMap.q3 + maxMap.q4 + eqM.max)) * 100);
+      const midtermExamRating = clampPct((midtermExam / maxMap.midterm) * 100);
+      const midtermGrade = (((midtermCS * 2) + midtermExamRating) / 3 + prelimGrade) / 2;
+
+      const finalCS = clampPct(((att + part + q5 + q6 + eqF.score) / (maxMap.attendance + maxMap.participation + maxMap.q5 + maxMap.q6 + eqF.max)) * 100);
+      const finalExamRating = clampPct((finalExam / maxMap.final) * 100);
+      const finalGrade = (((finalCS * 2) + finalExamRating) / 3 + midtermGrade) / 2;
+
+      return {
+        prelimGrade,
+        midtermGrade,
+        finalGrade,
+        prelimEq: computeGradePoint(prelimGrade),
+        midtermEq: computeGradePoint(midtermGrade),
+        finalEq: computeGradePoint(finalGrade)
+      };
+    }
+
+    function computeGradePoint(pct) {
+      const p = Number(pct) || 0;
+      if (p >= 98) return "1.00";
+      if (p >= 95) return "1.25";
+      if (p >= 92) return "1.50";
+      if (p >= 89) return "1.75";
+      if (p >= 86) return "2.00";
+      if (p >= 83) return "2.25";
+      if (p >= 80) return "2.50";
+      if (p >= 77) return "2.75";
+      if (p >= 75) return "3.00";
+      return "5.00";
+    }
+
+    // Standard competition ranking (1, 1, 3) based on Final Grade (%)
+    function computeRanks(students) {
+      const sorted = [...students].sort((a, b) => computeTermGrades(b).finalGrade - computeTermGrades(a).finalGrade);
+      const rankMap = {};
+      let prevScore = null;
+      let currentRank = 0;
+      sorted.forEach((s, idx) => {
+        const g = computeTermGrades(s).finalGrade;
+        if (prevScore === null || g < prevScore) {
+          currentRank = idx + 1;
+          prevScore = g;
+        }
+        rankMap[s.id] = currentRank;
+      });
+      return rankMap;
+    }
+
+    function findStudentIndexById(sec, studentId) {
+      const list = portalData[sec] || [];
+      return list.findIndex(s => String(s.id) === String(studentId));
+    }
+
+    function showToast(msg, allowUndo = false) {
+      const el = document.getElementById("toast");
+      const msgEl = document.getElementById("toast-msg");
+      const undoBtn = document.getElementById("toast-undo-btn");
+      msgEl.textContent = msg;
+      undoBtn.classList.toggle("hidden", !allowUndo || !lastDeleted);
+      el.classList.remove("hidden");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        el.classList.add("hidden");
+        undoBtn.classList.add("hidden");
+      }, allowUndo ? 6000 : 2800);
+    }
+
+    function escapeAttr(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function populateSectionSelects(preferredSection) {
+      const sections = getSectionNames();
+      ["login-section", "reset-section", "inst-section"].forEach(id => {
+        const sel = document.getElementById(id);
+        const prev = preferredSection || sel.value;
+        if (!sections.length) {
+          sel.innerHTML = `<option value="">No sections available</option>`;
+        } else {
+          sel.innerHTML = sections.map(s => `<option value="${escapeAttr(s)}">${escapeAttr(SECTION_LABELS[s] || s)}</option>`).join("");
+          if (prev && sections.includes(prev)) sel.value = prev;
+        }
+      });
+    }
+
+    function switchAuthTab(tab) {
+      const isLogin = tab === "login";
+      document.getElementById("panel-login").classList.toggle("hidden", !isLogin);
+      document.getElementById("panel-reset").classList.toggle("hidden", isLogin);
+      document.getElementById("tab-login").className = isLogin
+        ? "flex-1 py-3.5 text-sm font-semibold text-blue-600 border-b-2 border-blue-600 bg-blue-50/30 transition"
+        : "flex-1 py-3.5 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent transition";
+      document.getElementById("tab-reset").className = !isLogin
+        ? "flex-1 py-3.5 text-sm font-semibold text-blue-600 border-b-2 border-blue-600 bg-blue-50/30 transition"
+        : "flex-1 py-3.5 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent transition";
+    }
+
+    function handleStudentLogin(e) {
+      e.preventDefault();
+      const sec = document.getElementById("login-section").value;
+      const sid = document.getElementById("login-id").value.trim();
+      const pwd = document.getElementById("login-password").value;
+      const err = document.getElementById("login-error");
+      const student = (portalData[sec] || []).find(s => s.id.toLowerCase() === sid.toLowerCase());
+      if (!student || student.password !== pwd) {
+        err.textContent = "Invalid Student ID or Password for the selected section.";
+        err.classList.remove("hidden");
+        return;
+      }
+      err.classList.add("hidden");
+      if (forcePwdChange && student.password === "1234") {
+        pendingForceLogin = { sec, studentId: student.id };
+        document.getElementById("force-pwd-input").value = "";
+        document.getElementById("force-pwd-error").classList.add("hidden");
+        document.getElementById("force-pwd-modal").classList.remove("hidden");
+        return;
+      }
+      showStudentReport(sec, student);
+    }
+
+    function cancelForcedPasswordChange() {
+      pendingForceLogin = null;
+      document.getElementById("force-pwd-modal").classList.add("hidden");
+    }
+
+    function submitForcedPasswordChange(e) {
+      e.preventDefault();
+      if (!pendingForceLogin) return;
+      const next = document.getElementById("force-pwd-input").value.trim();
+      const err = document.getElementById("force-pwd-error");
+      if (next.length < 4 || next === "1234") {
+        err.textContent = "Choose a password of at least 4 characters other than 1234.";
+        err.classList.remove("hidden");
+        return;
+      }
+      const idx = findStudentIndexById(pendingForceLogin.sec, pendingForceLogin.studentId);
+      if (idx === -1) return;
+      portalData[pendingForceLogin.sec][idx].password = next;
+      saveData();
+      const student = portalData[pendingForceLogin.sec][idx];
+      const sec = pendingForceLogin.sec;
+      pendingForceLogin = null;
+      document.getElementById("force-pwd-modal").classList.add("hidden");
+      showStudentReport(sec, student);
+      showToast("Password updated.");
+    }
+
+    function showStudentReport(sec, s) {
+      const ranks = computeRanks(portalData[sec] || []);
+      const grades = computeTermGrades(s);
+      const pct = Number(grades.finalGrade.toFixed(2));
+      const rank = ranks[s.id] || 1;
+      const gwa = grades.finalEq;
+      const remark = pct >= 75 ? "PASSED" : "FAILED";
+
+      document.getElementById("rep-section").textContent = `Subject / Section: ${sec}`;
+      document.getElementById("rep-name").textContent = s.name;
+      document.getElementById("rep-id").textContent = s.id;
+      document.getElementById("rep-rank-top").textContent = `#${rank} (${gwa} - ${remark})`;
+      document.getElementById("rep-attendance").textContent = `${s.attendance} Days Present`;
+      document.getElementById("rep-participation").textContent = `${s.participation} pts`;
+      document.getElementById("rep-prelim-q").textContent = `${Number(s.q1)+Number(s.q2)} pts (Q1: ${s.q1}, Q2: ${s.q2})`;
+      document.getElementById("rep-prelim").textContent = `${s.prelim} pts • ${grades.prelimGrade.toFixed(1)}% (${grades.prelimEq})`;
+      document.getElementById("rep-midterm-q").textContent = `${Number(s.q3)+Number(s.q4)} pts (Q3: ${s.q3}, Q4: ${s.q4})`;
+      document.getElementById("rep-midterm").textContent = `${s.midterm} pts • ${grades.midtermGrade.toFixed(1)}% (${grades.midtermEq})`;
+      document.getElementById("rep-final-q").textContent = `${Number(s.q5)+Number(s.q6)} pts (Q5: ${s.q5}, Q6: ${s.q6})`;
+      document.getElementById("rep-final").textContent = `${s.final} pts • ${grades.finalGrade.toFixed(1)}% (${grades.finalEq})`;
+      document.getElementById("rep-total").textContent = `${gwa} (${pct.toFixed(2)}%)`;
+      document.getElementById("rep-rank").textContent = `Rank ${rank} • ${gwa} (${remark})`;
+
+      document.getElementById("login-card").classList.add("hidden");
+      document.getElementById("instructor-login-card").classList.add("hidden");
+      document.getElementById("student-report").classList.remove("hidden");
+    }
+
+    function handlePasswordRequest(e) {
+      e.preventDefault();
+      const sec = document.getElementById("reset-section").value;
+      const sid = document.getElementById("reset-id").value.trim();
+      const newPwd = document.getElementById("reset-new-password").value;
+      const msg = document.getElementById("reset-msg");
+      if (newPwd.trim().length < 4) {
+        msg.textContent = "Requested password must be at least 4 characters.";
+        msg.className = "text-xs font-medium text-red-600";
+        msg.classList.remove("hidden");
+        return;
+      }
+      const student = (portalData[sec] || []).find(s => s.id.toLowerCase() === sid.toLowerCase());
+      if (!student) {
+        msg.textContent = "Student ID not found in the selected section.";
+        msg.className = "text-xs font-medium text-red-600";
+        msg.classList.remove("hidden");
+        return;
+      }
+      const alreadyPending = passwordRequests.some(
+        r => r.section === sec && r.studentId.toLowerCase() === student.id.toLowerCase()
+      );
+      if (alreadyPending) {
+        msg.textContent = "You already have a pending password request for this section.";
+        msg.className = "text-xs font-medium text-amber-700";
+        msg.classList.remove("hidden");
+        return;
+      }
+      passwordRequests.push({ id: Date.now(), section: sec, studentId: student.id, studentName: student.name, newPassword: newPwd });
+      saveRequests();
+      msg.textContent = "Request submitted! Please wait for your instructor's approval.";
+      msg.className = "text-xs font-medium text-emerald-600";
+      msg.classList.remove("hidden");
+      document.getElementById("reset-id").value = "";
+      document.getElementById("reset-new-password").value = "";
+      showToast("Password change request submitted.");
+    }
+
+    function openInstructorModal() {
+      document.getElementById("instructor-error").classList.add("hidden");
+      document.getElementById("instructor-passcode").value = "";
+      document.getElementById("instructor-modal").classList.remove("hidden");
+      setTimeout(() => document.getElementById("instructor-passcode").focus(), 50);
+    }
+    function closeInstructorModal() { document.getElementById("instructor-modal").classList.add("hidden"); }
+
+    async function verifyInstructorPasscode(e) {
+      e.preventDefault();
+      const code = document.getElementById("instructor-passcode").value;
+      if (await verifyPasscodeValue(code)) {
+        closeInstructorModal();
+        document.getElementById("login-card").classList.add("hidden");
+        document.getElementById("instructor-login-card").classList.add("hidden");
+        document.getElementById("student-report").classList.add("hidden");
+        document.getElementById("instructor-view").classList.remove("hidden");
+        document.getElementById("force-pwd-change-toggle").checked = forcePwdChange;
+        renderInstructorTable();
+        renderRequestsList();
+      } else {
+        const err = document.getElementById("instructor-error");
+        err.textContent = "Incorrect passcode.";
+        err.classList.remove("hidden");
+      }
+    }
+
+    function renderInstructorTable() {
+      const lockBtn = document.getElementById("lock-term-btn");
+      if (lockBtn) {
+        lockBtn.textContent = termLocked ? "Unlock Term" : "Lock Term";
+        lockBtn.className = termLocked
+          ? "px-3 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold rounded-lg transition"
+          : "px-3 py-2 bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition";
+      }
+      const sec = document.getElementById("inst-section").value;
+      const secMax = getSectionMax(sec);
+      const clampToggle = document.getElementById("clamp-scores-toggle");
+      if (clampToggle) clampToggle.checked = clampScores;
+      const maxSummary = document.getElementById("max-scores-summary");
+      if (maxSummary) maxSummary.textContent = `Att ${secMax.attendance} · Part ${secMax.participation} · Q ${secMax.q1} · Prelim ${secMax.prelim} · Mid ${secMax.midterm} · Final ${secMax.final}`;
+      const maxGrid = document.getElementById("section-max-grid");
+      if (maxGrid) {
+        maxGrid.innerHTML = SCORE_FIELDS.map(f => `
+          <label class="flex flex-col gap-0.5 text-[11px] font-semibold text-slate-600">
+            <span class="uppercase">${f}</span>
+            <input type="number" min="1" value="${secMax[f]}" onchange="updateSectionMaxField('${f}', this.value)" class="px-1.5 py-1 border border-slate-300 rounded bg-white text-slate-900 text-xs ${termLocked ? "locked-input" : ""}" />
+          </label>
+        `).join("");
+      }
+      const secExtraQ = getSectionExtraQuizzes(sec);
+      const headRow = document.getElementById("inst-table-head-row");
+      if (headRow) {
+        const renderExtraHdr = (term, bgCls) => secExtraQ.filter(q => q.term === term).map(q => `
+          <th class="px-2 py-2.5 font-semibold text-center ${bgCls} whitespace-nowrap" title="Extra ${term} quiz (Max ${q.max})">
+            <span contenteditable="true" data-extra-key="${escapeAttr(q.key)}" onblur="renameExtraQuizColumn('${escapeAttr(sec)}', '${escapeAttr(q.key)}', this.textContent)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" class="outline-none focus:ring-1 focus:ring-blue-400 rounded px-0.5">${escapeAttr(q.label)}</span>
+            <button type="button" onclick="removeExtraQuizColumn('${escapeAttr(sec)}', '${escapeAttr(q.key)}')" class="ml-1 text-[10px] text-rose-600 hover:text-rose-800 font-bold" title="Remove column">&times;</button>
+          </th>
+        `).join("");
+        const termLabels = getSectionTermLabels(sec);
+        const editableTermHdr = (field, defaultLabel, bgCls, titleText) => `
+          <th class="px-2 py-2.5 font-semibold text-center ${bgCls}" title="${titleText} (click label to edit)">
+            <span contenteditable="true" data-term-field="${field}" onblur="updateTermColumnLabel('${escapeAttr(sec)}', '${field}', this.textContent)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" class="outline-none focus:ring-1 focus:ring-blue-400 rounded px-1 cursor-text">${escapeAttr(termLabels[field] || defaultLabel)}</span>
+          </th>
+        `;
+        headRow.innerHTML = `
+          <th class="px-2 py-2.5 font-semibold whitespace-nowrap">Student ID</th>
+          <th class="px-2 py-2.5 font-semibold min-w-[180px]">Name</th>
+          <th class="px-2 py-2.5 font-semibold">Password</th>
+          <th class="px-2 py-2.5 font-semibold text-center" title="Max ${secMax.attendance}">Att.</th>
+          <th class="px-2 py-2.5 font-semibold text-center" title="Max ${secMax.participation}">Part.</th>
+          ${editableTermHdr("q1", "Q1", "bg-blue-50 text-blue-900", "Max " + secMax.q1)}
+          ${editableTermHdr("q2", "Q2", "bg-blue-50 text-blue-900", "Max " + secMax.q2)}
+          ${renderExtraHdr("prelim", "bg-blue-50 text-blue-900")}
+          ${editableTermHdr("prelim", "Prelim", "bg-blue-50 text-blue-900", "Max " + secMax.prelim)}
+          ${editableTermHdr("q3", "Q3", "bg-indigo-50 text-indigo-900", "Max " + secMax.q3)}
+          ${editableTermHdr("q4", "Q4", "bg-indigo-50 text-indigo-900", "Max " + secMax.q4)}
+          ${renderExtraHdr("midterm", "bg-indigo-50 text-indigo-900")}
+          ${editableTermHdr("midterm", "Midterm", "bg-indigo-50 text-indigo-900", "Max " + secMax.midterm)}
+          ${editableTermHdr("q5", "Q5", "bg-purple-50 text-purple-900", "Max " + secMax.q5)}
+          ${editableTermHdr("q6", "Q6", "bg-purple-50 text-purple-900", "Max " + secMax.q6)}
+          ${renderExtraHdr("final", "bg-purple-50 text-purple-900")}
+          ${editableTermHdr("final", "Final", "bg-purple-50 text-purple-900", "Max " + secMax.final)}
+          <th class="px-2 py-2.5 font-semibold text-center bg-blue-100 text-blue-950" title="Prelim Grade (%)">Prelim %</th>
+          <th class="px-2 py-2.5 font-semibold text-center bg-indigo-100 text-indigo-950" title="Midterm Grade (%)">Mid %</th>
+          <th class="px-2 py-2.5 font-semibold text-center bg-emerald-50 text-emerald-900" title="Final Grade (%)">Final %</th>
+          <th class="px-2 py-2.5 font-semibold text-center bg-emerald-100 text-emerald-950">Final Grade</th>
+          <th class="px-2 py-2.5 font-semibold text-center">Rank</th>
+          <th class="px-2 py-2.5 font-semibold text-center">Action</th>
+        `;
+      }
+      const rawStudents = portalData[sec] || [];
+      const students = rawStudents.map(st => Object.assign({}, st, { _sectionMax: secMax, _extraQuizzes: secExtraQ }));
+      const ranks = computeRanks(students);
+      const q = (document.getElementById("inst-search")?.value || "").trim().toLowerCase();
+      const sortMode = document.getElementById("inst-sort")?.value || "default";
+      const printMeta = document.getElementById("print-meta-line");
+      if (printMeta) printMeta.textContent = `Section: ${sec || "None"} · Sort: ${sortMode} · Filter: ${q || "None"} · Printed: ${new Date().toLocaleString()}`;
+
+      const audit = computeIdAudit(sec);
+      let rows = students.map(s => s);
+      if (q) {
+        rows = rows.filter(s => String(s.id).toLowerCase().includes(q) || String(s.name).toLowerCase().includes(q));
+      }
+      if (sortMode === "name-asc") rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      else if (sortMode === "id-asc") rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      else if (sortMode === "total-desc") rows.sort((a, b) => computeTermGrades(b).finalGrade - computeTermGrades(a).finalGrade);
+
+      const lockCls = termLocked ? "locked-input" : "";
+      const pwdType = showPasswords ? "text" : "password";
+      const tbody = document.getElementById("inst-table-body");
+
+      tbody.innerHTML = rows.map(s => {
+        const grades = computeTermGrades(s);
+        const total = computeTotal(s);
+        const pct = Number(grades.finalGrade.toFixed(1));
+        const gwa = grades.finalEq;
+        const rank = ranks[s.id] || 1;
+        const totalCls = "text-emerald-700 bg-emerald-50/40";
+        const sidEsc = escapeAttr(s.id);
+        const cellInput = (field, bgCls, widthCls) => {
+          const val = Number(s[field]) || 0;
+          const cap = secMax[field];
+          const warnCls = val > cap ? "border-amber-500 bg-amber-50 text-amber-900 font-bold" : bgCls;
+          return `<td class="px-1 py-1.5"><input type="number" min="0" data-sid="${sidEsc}" data-field="${field}" value="${val}" title="Max ${cap}" onchange="updateScoreById('${escapeAttr(sec)}', '${sidEsc}', '${field}', this.value)" class="${widthCls} px-1 py-1 border rounded text-center text-xs ${warnCls} ${lockCls}" /></td>`;
+        };
+
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-1 py-1.5 whitespace-nowrap">
+              <input type="text" value="${sidEsc}" onchange="updateStudentId('${escapeAttr(sec)}', '${sidEsc}', this.value)" title="${audit.dupSecIds.has(String(s.id).toLowerCase()) ? "Duplicate ID in section" : (audit.sharedCrossIds.has(String(s.id).toLowerCase()) ? "ID also appears in another section" : "")}" class="w-28 px-1.5 py-1 border ${audit.dupSecIds.has(String(s.id).toLowerCase()) ? "border-rose-500 bg-rose-50 text-rose-900 font-bold" : (audit.sharedCrossIds.has(String(s.id).toLowerCase()) ? "border-amber-400 bg-amber-50/70 text-amber-900" : "border-slate-300 text-slate-700")} rounded text-xs font-mono ${lockCls}" />
+            </td>
+            <td class="px-1 py-1.5 whitespace-nowrap">
+              <input type="text" value="${escapeAttr(s.name)}" onchange="updateFieldById('${escapeAttr(sec)}', '${sidEsc}', 'name', this.value)" class="w-48 px-1.5 py-1 border border-slate-300 rounded text-xs font-medium text-slate-900 ${lockCls}" />
+            </td>
+            <td class="px-1 py-1.5 whitespace-nowrap">
+              <div class="flex items-center gap-1">
+                <input type="${pwdType}" value="${escapeAttr(s.password)}" onchange="updateFieldById('${escapeAttr(sec)}', '${sidEsc}', 'password', this.value)" class="w-20 px-1.5 py-1 border border-slate-300 rounded text-xs font-mono ${lockCls}" />
+                <button type="button" onclick="togglePasswordVisibility()" class="px-1 py-0.5 text-[10px] bg-slate-100 hover:bg-slate-200 rounded border border-slate-300">${showPasswords ? "Hide" : "Show"}</button>
+                <button type="button" onclick="resetStudentPasswordById('${escapeAttr(sec)}', '${sidEsc}')" class="px-1 py-0.5 text-[10px] bg-amber-50 hover:bg-amber-100 text-amber-800 rounded border border-amber-200 ${lockCls}">1234</button>
+              </div>
+            </td>
+            ${cellInput("attendance", "border-slate-300", "w-12")}
+            ${cellInput("participation", "border-slate-300", "w-12")}
+            ${cellInput("q1", "border-blue-200 bg-blue-50/30", "w-12")}
+            ${cellInput("q2", "border-blue-200 bg-blue-50/30", "w-12")}
+            ${secExtraQ.filter(q => q.term === "prelim").map(q => {
+              const ev = Number((s.extraScores && s.extraScores[q.key]) || 0);
+              const eWarn = ev > q.max ? "border-amber-500 bg-amber-50 text-amber-900 font-bold" : "border-blue-200 bg-blue-50/30";
+              return `<td class="px-1 py-1.5"><input type="number" min="0" value="${ev}" title="Max ${q.max}" onchange="updateExtraScoreById('${escapeAttr(sec)}', '${sidEsc}', '${escapeAttr(q.key)}', this.value)" class="w-12 px-1 py-1 border rounded text-center text-xs ${eWarn} ${lockCls}" /></td>`;
+            }).join("")}
+            ${cellInput("prelim", "border-blue-200 bg-blue-50/30 font-semibold", "w-14")}
+            ${cellInput("q3", "border-indigo-200 bg-indigo-50/30", "w-12")}
+            ${cellInput("q4", "border-indigo-200 bg-indigo-50/30", "w-12")}
+            ${secExtraQ.filter(q => q.term === "midterm").map(q => {
+              const ev = Number((s.extraScores && s.extraScores[q.key]) || 0);
+              const eWarn = ev > q.max ? "border-amber-500 bg-amber-50 text-amber-900 font-bold" : "border-indigo-200 bg-indigo-50/30";
+              return `<td class="px-1 py-1.5"><input type="number" min="0" value="${ev}" title="Max ${q.max}" onchange="updateExtraScoreById('${escapeAttr(sec)}', '${sidEsc}', '${escapeAttr(q.key)}', this.value)" class="w-12 px-1 py-1 border rounded text-center text-xs ${eWarn} ${lockCls}" /></td>`;
+            }).join("")}
+            ${cellInput("midterm", "border-indigo-200 bg-indigo-50/30 font-semibold", "w-14")}
+            ${cellInput("q5", "border-purple-200 bg-purple-50/30", "w-12")}
+            ${cellInput("q6", "border-purple-200 bg-purple-50/30", "w-12")}
+            ${secExtraQ.filter(q => q.term === "final").map(q => {
+              const ev = Number((s.extraScores && s.extraScores[q.key]) || 0);
+              const eWarn = ev > q.max ? "border-amber-500 bg-amber-50 text-amber-900 font-bold" : "border-purple-200 bg-purple-50/30";
+              return `<td class="px-1 py-1.5"><input type="number" min="0" value="${ev}" title="Max ${q.max}" onchange="updateExtraScoreById('${escapeAttr(sec)}', '${sidEsc}', '${escapeAttr(q.key)}', this.value)" class="w-12 px-1 py-1 border rounded text-center text-xs ${eWarn} ${lockCls}" /></td>`;
+            }).join("")}
+            ${cellInput("final", "border-purple-200 bg-purple-50/30 font-semibold", "w-14")}
+            <td class="px-2 py-1.5 text-center font-semibold text-blue-900 bg-blue-50/40" title="Prelim Eq: ${grades.prelimEq}">${grades.prelimGrade.toFixed(1)}%</td>
+            <td class="px-2 py-1.5 text-center font-semibold text-indigo-900 bg-indigo-50/40" title="Midterm Eq: ${grades.midtermEq}">${grades.midtermGrade.toFixed(1)}%</td>
+            <td class="px-2 py-1.5 text-center font-bold ${totalCls}">${pct.toFixed(1)}%</td>
+            <td class="px-2 py-1.5 text-center font-bold ${pct >= 75 ? "text-emerald-800 bg-emerald-50/60" : "text-rose-700 bg-rose-50/60"}">${gwa}</td>
+            <td class="px-2 py-1.5 text-center font-bold text-slate-700">${rank}</td>
+            <td class="px-2 py-1.5 text-center whitespace-nowrap">
+              <button onclick="removeStudentById('${escapeAttr(sec)}', '${sidEsc}')" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-xs font-semibold transition ${lockCls}">Remove</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function togglePasswordVisibility() { showPasswords = !showPasswords; renderInstructorTable(); }
+    function toggleTermLock() {
+      termLocked = !termLocked;
+      localStorage.setItem(LOCK_KEY, termLocked ? "1" : "0");
+      renderInstructorTable();
+      showToast(termLocked ? "Term locked (read-only)." : "Term unlocked.");
+    }
+
+    function updateFieldById(sec, sid, field, val) {
+      if (termLocked) return;
+      const idx = findStudentIndexById(sec, sid);
+      if (idx === -1) return;
+      const cleaned = field === "name" ? String(val).trim() : val;
+      if (field === "name" && !cleaned) { showToast("Student name cannot be empty."); renderInstructorTable(); return; }
+      pushEditUndo(sec, sid, field, portalData[sec][idx][field]);
+      portalData[sec][idx][field] = cleaned;
+      if (field === "name" && Array.isArray(activeRoster[sec])) {
+        const r = activeRoster[sec].find(x => x.id === sid);
+        if (r) { r.name = cleaned; saveRoster(); }
+      }
+      markDirty(true);
+      saveData();
+      if (field === "name") renderRequestsList();
+    }
+
+    function updateStudentId(sec, oldId, nextId) {
+      if (termLocked) return;
+      const cleaned = String(nextId || "").trim();
+      if (!cleaned) { showToast("Student ID cannot be empty."); renderInstructorTable(); return; }
+      const list = portalData[sec] || [];
+      const idx = findStudentIndexById(sec, oldId);
+      if (idx === -1) return;
+      if (list.some((s, i) => i !== idx && s.id.toLowerCase() === cleaned.toLowerCase())) {
+        showToast(`Duplicate Student ID "${cleaned}" in ${sec}.`);
+        renderInstructorTable();
+        return;
+      }
+      pushEditUndo(sec, oldId, "id", oldId);
+      list[idx].id = cleaned;
+      if (Array.isArray(activeRoster[sec])) {
+        const r = activeRoster[sec].find(x => x.id === oldId);
+        if (r) { r.id = cleaned; saveRoster(); }
+      }
+      passwordRequests.forEach(r => { if (r.section === sec && r.studentId === oldId) r.studentId = cleaned; });
+      saveRequests();
+      saveData();
+      renderInstructorTable();
+      showToast(`Updated ID to ${cleaned}.`);
+    }
+
+    function resetStudentPasswordById(sec, sid) {
+      if (termLocked) return;
+      const idx = findStudentIndexById(sec, sid);
+      if (idx === -1) return;
+      portalData[sec][idx].password = "1234";
+      saveData();
+      renderInstructorTable();
+      showToast("Password reset to 1234.");
+    }
+
+    function updateScoreById(sec, sid, field, val) {
+      if (termLocked) return;
+      const idx = findStudentIndexById(sec, sid);
+      if (idx === -1) return;
+      const cap = getSectionMax(sec)[field];
+      let num = Math.max(0, Number(val) || 0);
+      if (clampScores && num > cap) num = cap;
+      pushEditUndo(sec, sid, field, portalData[sec][idx][field]);
+      portalData[sec][idx][field] = num;
+      saveData();
+      renderInstructorTable();
+    }
+
+    function saveAllChanges() { saveData(); showToast("All scores and passwords saved locally."); }
+
+    function syncMissingRosterSections() {
+      let added = 0;
+      for (const sec in INITIAL_ROSTERS) {
+        if (!Object.prototype.hasOwnProperty.call(activeRoster, sec)) {
+          activeRoster[sec] = JSON.parse(JSON.stringify(INITIAL_ROSTERS[sec]));
+          added++;
+        }
+        if (!Object.prototype.hasOwnProperty.call(portalData, sec)) {
+          portalData[sec] = (activeRoster[sec] || []).map(createDefaultStudent);
+        }
+      }
+      saveRoster();
+      saveData();
+      renderMigrationBanner();
+    window.addEventListener("beforeunload", (e) => {
+      if (isDirty) { e.preventDefault(); e.returnValue = ""; }
+    });
+    populateSectionSelects();
+      renderInstructorTable();
+      showToast(added ? `Synced ${added} missing section(s).` : "All default sections already present.");
+    }
+
+    function addSectionPrompt() {
+      const name = prompt("Enter new section name:");
+      if (!name || !name.trim()) return;
+      const sec = name.trim();
+      activeRoster[sec] = activeRoster[sec] || [];
+      portalData[sec] = portalData[sec] || [];
+      saveRoster(); saveData();
+      populateSectionSelects(sec);
+      renderInstructorTable();
+      showToast(`Section "${sec}" added.`);
+    }
+
+    function deleteCurrentSection() {
+      if (termLocked) return showToast("Term is locked.");
+      const sec = document.getElementById("inst-section").value;
+      if (!sec || !confirm(`Delete section "${sec}" and all its students?`)) return;
+      lastDeleted = {
+        type: "section", sec,
+        roster: JSON.parse(JSON.stringify(activeRoster[sec] || [])),
+        data: JSON.parse(JSON.stringify(portalData[sec] || [])),
+        requests: passwordRequests.filter(r => r.section === sec)
+      };
+      delete activeRoster[sec]; delete portalData[sec];
+      passwordRequests = passwordRequests.filter(r => r.section !== sec);
+      saveRoster(); saveData(); saveRequests();
+      populateSectionSelects(""); renderInstructorTable(); renderRequestsList();
+      showToast(`Section "${sec}" deleted.`, true);
+    }
+
+    function addStudentPrompt() {
+      const sec = document.getElementById("inst-section").value;
+      if (!sec) return showToast("Select a section first.");
+      const nameInput = prompt("Enter student name:");
+      if (!nameInput || !nameInput.trim()) return;
+      const name = nameInput.trim();
+      const idInput = prompt("Enter Student ID (optional):");
+      const id = (idInput && idInput.trim()) ? idInput.trim() : `NEW-${Date.now().toString().slice(-6)}`;
+      activeRoster[sec] = activeRoster[sec] || [];
+      portalData[sec] = portalData[sec] || [];
+      activeRoster[sec].push({ id, name });
+      portalData[sec].push(createDefaultStudent({ id, name }));
+      saveRoster(); saveData(); renderInstructorTable();
+      showToast(`Added ${name}.`);
+    }
+
+    function removeStudentById(sec, sid) {
+      if (termLocked) return showToast("Term is locked.");
+      const idx = findStudentIndexById(sec, sid);
+      if (idx === -1) return;
+      const student = portalData[sec][idx];
+      if (!confirm(`Remove ${student.name} (${student.id}) from ${sec}?`)) return;
+      lastDeleted = {
+        type: "student", sec, idx,
+        student: JSON.parse(JSON.stringify(student)),
+        requests: passwordRequests.filter(r => r.section === sec && r.studentId === student.id)
+      };
+      portalData[sec].splice(idx, 1);
+      if (Array.isArray(activeRoster[sec])) {
+        const rIdx = activeRoster[sec].findIndex(r => r.id === student.id);
+        if (rIdx !== -1) activeRoster[sec].splice(rIdx, 1);
+        saveRoster();
+      }
+      passwordRequests = passwordRequests.filter(r => !(r.section === sec && r.studentId === student.id));
+      saveRequests(); saveData(); renderInstructorTable(); renderRequestsList();
+      showToast(`Removed ${student.name}.`, true);
+    }
+
+    function openResetModal() {
+      document.getElementById("reset-confirm-input").value = "";
+      document.getElementById("reset-error").classList.add("hidden");
+      document.getElementById("reset-also-passcode").checked = false;
+      document.getElementById("reset-wipe-roster").checked = false;
+      document.getElementById("reset-modal").classList.remove("hidden");
+    }
+    function closeResetModal() { document.getElementById("reset-modal").classList.add("hidden"); }
+    function resetSemesterData() { openResetModal(); }
+
+    async function confirmResetSemesterData(e) {
+      e.preventDefault();
+      const typed = document.getElementById("reset-confirm-input").value.trim();
+      const err = document.getElementById("reset-error");
+      if (typed !== "RESET") {
+        err.textContent = "Please type RESET in capital letters.";
+        err.classList.remove("hidden");
+        return;
+      }
+      lastResetSnapshot = {
+        selectedSection: document.getElementById("inst-section")?.value || "",
+        termLocked,
+        passcodeHash: cachedPasscodeHash,
+        activeRoster: JSON.parse(JSON.stringify(activeRoster || {})),
+        portalData: JSON.parse(JSON.stringify(portalData || {})),
+        passwordRequests: JSON.parse(JSON.stringify(passwordRequests || []))
+      };
+      if (document.getElementById("reset-also-passcode").checked) {
+        cachedPasscodeHash = await sha256Hex(DEFAULT_INSTRUCTOR_PASSCODE);
+        localStorage.setItem(PASSCODE_HASH_KEY, cachedPasscodeHash);
+      }
+      passwordRequests = [];
+      if (document.getElementById("reset-wipe-roster").checked) {
+        activeRoster = {}; portalData = {};
+      } else {
+        activeRoster = JSON.parse(JSON.stringify(INITIAL_ROSTERS));
+        portalData = {};
+        for (const sec in activeRoster) portalData[sec] = (activeRoster[sec] || []).map(createDefaultStudent);
+      }
+      saveRoster(); saveData(); saveRequests();
+      populateSectionSelects(""); renderInstructorTable(); renderRequestsList();
+      closeResetModal();
+      showToast("Semester reset complete. Press Ctrl+Z to undo.");
+    }
+
+    function undoLastReset() {
+      if (!lastResetSnapshot) return;
+      const snap = lastResetSnapshot; lastResetSnapshot = null;
+      activeRoster = snap.activeRoster; portalData = snap.portalData; passwordRequests = snap.passwordRequests;
+      termLocked = snap.termLocked; cachedPasscodeHash = snap.passcodeHash;
+      localStorage.setItem(PASSCODE_HASH_KEY, cachedPasscodeHash);
+      localStorage.setItem(LOCK_KEY, termLocked ? "1" : "0");
+      saveRoster(); saveData(); saveRequests();
+      populateSectionSelects(snap.selectedSection); renderInstructorTable(); renderRequestsList();
+      showToast("Semester reset undone.");
+    }
+
+    function undoLastDelete() {
+      if (!lastDeleted) { if (lastResetSnapshot) undoLastReset(); return; }
+      const snap = lastDeleted; lastDeleted = null;
+      if (snap.type === "student") {
+        portalData[snap.sec].splice(Math.min(snap.idx, portalData[snap.sec].length), 0, snap.student);
+        activeRoster[snap.sec] = activeRoster[snap.sec] || [];
+        activeRoster[snap.sec].push({ id: snap.student.id, name: snap.student.name });
+        passwordRequests.push(...snap.requests);
+        saveRoster(); saveData(); saveRequests(); renderInstructorTable(); renderRequestsList();
+        showToast(`Restored ${snap.student.name}.`);
+      } else if (snap.type === "section") {
+        activeRoster[snap.sec] = snap.roster; portalData[snap.sec] = snap.data;
+        passwordRequests.push(...snap.requests);
+        saveRoster(); saveData(); saveRequests(); populateSectionSelects(snap.sec); renderInstructorTable(); renderRequestsList();
+        showToast(`Restored section "${snap.sec}".`);
+      }
+    }
+
+    function toggleRequestsPanel() { document.getElementById("requests-panel").classList.toggle("hidden"); renderRequestsList(); }
+    function renderRequestsList() {
+      const container = document.getElementById("requests-list");
+      document.getElementById("req-count").textContent = passwordRequests.length;
+      if (!passwordRequests.length) { container.innerHTML = `<p class="text-slate-500">No pending password change requests.</p>`; return; }
+      container.innerHTML = passwordRequests.map(r => `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-3 rounded-lg border border-amber-200">
+          <div><span class="font-bold text-slate-900">${escapeAttr(r.studentName)}</span> <span class="font-mono text-slate-500">(${escapeAttr(r.studentId)})</span> &bull; ${escapeAttr(r.section)} &rarr; <code class="bg-slate-100 px-1.5 py-0.5 rounded font-mono">${escapeAttr(r.newPassword)}</code></div>
+          <div class="flex gap-2">
+            <button onclick="approveRequest(${r.id})" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-semibold">Approve</button>
+            <button onclick="rejectRequest(${r.id})" class="px-2.5 py-1 bg-red-100 hover:bg-red-200 text-red-700 rounded font-semibold">Reject</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function approveRequest(reqId) {
+      const req = passwordRequests.find(r => r.id === reqId);
+      if (req && portalData[req.section]) {
+        const idx = findStudentIndexById(req.section, req.studentId);
+        if (idx !== -1) { portalData[req.section][idx].password = req.newPassword; saveData(); }
+      }
+      passwordRequests = passwordRequests.filter(r => r.id !== reqId);
+      saveRequests(); renderRequestsList(); renderInstructorTable();
+      showToast("Password request approved.");
+    }
+
+    function rejectRequest(reqId) {
+      passwordRequests = passwordRequests.filter(r => r.id !== reqId);
+      saveRequests(); renderRequestsList();
+      showToast("Password request rejected.");
+    }
+
+    function exportCSV(includeRegistrarCols = false) {
+      const sec = document.getElementById("inst-section").value;
+      const students = portalData[sec] || [];
+      const ranks = computeRanks(students);
+      const baseHeaders = ["id","name","password", ...SCORE_FIELDS];
+      const headers = includeRegistrarCols ? [...baseHeaders, "prelim_pct", "midterm_pct", "final_pct", "final_grade", "rank", "remarks"] : baseHeaders;
+      const rows = [headers.join(",")];
+      students.forEach(s => {
+        const total = computeTotal(s);
+        const grades = computeTermGrades(s);
+        const extra = includeRegistrarCols ? [grades.prelimGrade.toFixed(2), grades.midtermGrade.toFixed(2), grades.finalGrade.toFixed(2), grades.finalEq, ranks[s.id] || 1, grades.finalGrade >= 75 ? "PASSED" : "FAILED"] : [];
+        const vals = [...baseHeaders.map(h => s[h] ?? ""), ...extra];
+        rows.push(vals.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","));
+      });
+      const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${sec.replace(/[^a-zA-Z0-9]/g, "_")}_${includeRegistrarCols ? "registrar" : "scores"}.csv`;
+      a.click(); URL.revokeObjectURL(url);
+      showToast(includeRegistrarCols ? "Registrar CSV exported." : "CSV exported.");
+    }
+
+    function downloadCSVTemplate() {
+      const headers = ["id","name","password", ...SCORE_FIELDS];
+      const sample = ["26-0001-001","Dela Cruz, Juan A.","1234", ...SCORE_FIELDS.map(() => "0")];
+      const blob = new Blob([headers.join(",") + "\n" + sample.join(",") + "\n"], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = "student_scores_template.csv"; a.click(); URL.revokeObjectURL(url);
+      showToast("CSV template downloaded.");
+    }
+
+    // State-machine CSV parser
+    function parseCSVText(text) {
+      const rows = [];
+      let row = [], cur = "", inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') { cur += '"'; i++; }
+          else if (ch === '"') { inQuotes = false; }
+          else { cur += ch; }
+        } else {
+          if (ch === '"') { inQuotes = true; }
+          else if (ch === ",") { row.push(cur.trim()); cur = ""; }
+          else if (ch === "\r" && next === "\n") { row.push(cur.trim()); rows.push(row); row = []; cur = ""; i++; }
+          else if (ch === "\n" || ch === "\r") { row.push(cur.trim()); rows.push(row); row = []; cur = ""; }
+          else { cur += ch; }
+        }
+      }
+      if (cur.length || row.length) { row.push(cur.trim()); rows.push(row); }
+      return rows.filter(r => r.some(c => c !== ""));
+    }
+
+    function handleCSVImport(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const sec = document.getElementById("inst-section").value;
+      if (!sec) return showToast("Select a section first.");
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const rows = parseCSVText(evt.target.result);
+          if (rows.length < 2) return showToast("CSV has no data rows.");
+          const headers = rows[0].map(h => h.toLowerCase());
+          let updated = 0, added = 0, skipped = 0;
+          portalData[sec] = portalData[sec] || [];
+          activeRoster[sec] = activeRoster[sec] || [];
+          for (let i = 1; i < rows.length; i++) {
+            const cols = rows[i];
+            const obj = {};
+            headers.forEach((h, idx) => { obj[h] = cols[idx] ?? ""; });
+            if (!obj.id && !obj.name) { skipped++; continue; }
+            const studentId = obj.id || `NEW-${Date.now().toString().slice(-6)}-${i}`;
+            let existing = portalData[sec].find(s => s.id === studentId);
+            if (!existing) {
+              existing = createDefaultStudent({ id: studentId, name: obj.name || "Unnamed Student" });
+              portalData[sec].push(existing);
+              activeRoster[sec].push({ id: existing.id, name: existing.name });
+              added++;
+            } else {
+              if (obj.name) existing.name = obj.name;
+              updated++;
+            }
+            if (obj.password !== undefined && obj.password !== "") existing.password = obj.password;
+            SCORE_FIELDS.forEach(k => {
+              if (obj[k] !== undefined && obj[k] !== "") existing[k] = Math.max(0, Number(obj[k]) || 0);
+            });
+          }
+          saveRoster(); saveData(); renderInstructorTable();
+          showToast(`CSV imported: ${updated} updated, ${added} added, ${skipped} skipped.`);
+        } catch (err) { showToast("Error importing CSV."); }
+      };
+      reader.readAsText(file);
+      e.target.value = "";
+    }
+
+    function openBulkModal() {
+      if (termLocked) return showToast("Term is locked.");
+      if (!document.getElementById("inst-section").value) return showToast("Select a section first.");
+      document.getElementById("bulk-paste-input").value = "";
+      document.getElementById("bulk-modal").classList.remove("hidden");
+    }
+    function closeBulkModal() { document.getElementById("bulk-modal").classList.add("hidden"); }
+
+    function applyBulkPaste() {
+      const sec = document.getElementById("inst-section").value;
+      const lines = (document.getElementById("bulk-paste-input").value || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (!lines.length) return showToast("Paste at least one student line.");
+      activeRoster[sec] = activeRoster[sec] || [];
+      portalData[sec] = portalData[sec] || [];
+      let added = 0;
+      lines.forEach((line, i) => {
+        let id = "", name = "";
+        if (line.includes("\t")) {
+          const parts = line.split("\t").map(p => p.trim());
+          id = parts[0] || ""; name = parts.slice(1).join(" ").trim();
+        } else if (/^\d{2}-\d{4}-\d{3}\s*,/.test(line)) {
+          const idx = line.indexOf(",");
+          id = line.slice(0, idx).trim(); name = line.slice(idx + 1).trim();
+        } else { name = line; }
+        if (!name) return;
+        if (!id) id = `NEW-${(Date.now() + i).toString().slice(-6)}`;
+        if (portalData[sec].some(s => s.id.toLowerCase() === id.toLowerCase())) id = `${id}-${i + 1}`;
+        activeRoster[sec].push({ id, name });
+        portalData[sec].push(createDefaultStudent({ id, name }));
+        added++;
+      });
+      saveRoster(); saveData(); closeBulkModal(); renderInstructorTable();
+      showToast(`Imported ${added} student(s).`);
+    }
+
+    function openBackupModal() { document.getElementById("backup-modal").classList.remove("hidden"); }
+    function closeBackupModal() { document.getElementById("backup-modal").classList.add("hidden"); }
+
+    function downloadBackupJSON() {
+      const payload = {
+        version: "v28",
+        extraQuizzes,
+        clampScores,
+        sectionMaxScores,
+        exportedAt: new Date().toISOString(),
+        termLocked, forcePwdChange,
+        passcodeHash: cachedPasscodeHash,
+        activeRoster, portalData, passwordRequests
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = `student_portal_backup_${new Date().toISOString().slice(0,10)}.json`; a.click(); URL.revokeObjectURL(url);
+      showToast("Backup JSON downloaded.");
+    }
+
+    function restoreBackupJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const data = JSON.parse(evt.target.result);
+          if (!data || typeof data.portalData !== "object") return showToast("Invalid backup file.");
+          activeRoster = data.activeRoster || {};
+          portalData = data.portalData || {};
+          passwordRequests = Array.isArray(data.passwordRequests) ? data.passwordRequests : [];
+          termLocked = Boolean(data.termLocked);
+          forcePwdChange = Boolean(data.forcePwdChange);
+          clampScores = Boolean(data.clampScores);
+          sectionMaxScores = (data.sectionMaxScores && typeof data.sectionMaxScores === "object") ? data.sectionMaxScores : {};
+          localStorage.setItem(CLAMP_KEY, clampScores ? "1" : "0");
+          saveSectionMaxScores();
+          extraQuizzes = (data.extraQuizzes && typeof data.extraQuizzes === "object") ? data.extraQuizzes : {};
+          saveExtraQuizzes();
+          if (data.passcodeHash) { cachedPasscodeHash = String(data.passcodeHash); localStorage.setItem(PASSCODE_HASH_KEY, cachedPasscodeHash); }
+          localStorage.setItem(LOCK_KEY, termLocked ? "1" : "0");
+          localStorage.setItem(FORCE_PWD_KEY, forcePwdChange ? "1" : "0");
+          saveRoster(); saveData(); saveRequests();
+          populateSectionSelects(""); renderInstructorTable(); renderRequestsList(); closeBackupModal();
+          showToast("Backup restored.");
+        } catch (err) { showToast("Failed to parse JSON backup."); }
+      };
+      reader.readAsText(file);
+      e.target.value = "";
+    }
+
+    async function handleSeparateInstructorLogin(e) {
+      e.preventDefault();
+      const input = document.getElementById("separate-instructor-passcode");
+      const err = document.getElementById("separate-instructor-error");
+      const code = input.value;
+      if (await verifyPasscodeValue(code)) {
+        err.classList.add("hidden");
+        input.value = "";
+        document.getElementById("login-card").classList.add("hidden");
+        document.getElementById("instructor-login-card").classList.add("hidden");
+        document.getElementById("student-report").classList.add("hidden");
+        document.getElementById("instructor-view").classList.remove("hidden");
+        document.getElementById("force-pwd-change-toggle").checked = forcePwdChange;
+        renderInstructorTable();
+        renderRequestsList();
+      } else {
+        err.textContent = "Incorrect instructor passcode.";
+        err.classList.remove("hidden");
+      }
+    }
+
+    function logout() {
+      document.getElementById("student-report").classList.add("hidden");
+      document.getElementById("instructor-view").classList.add("hidden");
+      document.getElementById("login-card").classList.remove("hidden");
+      document.getElementById("instructor-login-card").classList.remove("hidden");
+      document.getElementById("login-password").value = "";
+      const sepInput = document.getElementById("separate-instructor-passcode");
+      if (sepInput) sepInput.value = "";
+    }
+
+    // Keyboard shortcuts: Ctrl+Shift+A (instructor), Ctrl+Z (undo reset), Enter/Arrow nav in score inputs
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "a") {
+        e.preventDefault(); openInstructorModal(); return;
+      }
+      const target = e.target;
+      const tag = target && target.tagName ? target.tagName.toLowerCase() : "";
+      const isTyping = tag === "input" || tag === "textarea" || tag === "select";
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !isTyping && lastResetSnapshot) {
+        e.preventDefault(); undoLastReset(); return;
+      }
+      if (target && target.dataset && target.dataset.field && ["Enter", "ArrowDown", "ArrowUp"].includes(e.key)) {
+        const field = target.dataset.field;
+        const inputs = Array.from(document.querySelectorAll(`input[data-field="${field}"]`));
+        const idx = inputs.indexOf(target);
+        if (idx !== -1) {
+          e.preventDefault();
+          const nextIdx = e.key === "ArrowUp" ? idx - 1 : idx + 1;
+          if (inputs[nextIdx]) { inputs[nextIdx].focus(); inputs[nextIdx].select(); }
+        }
+      }
+    });
+
+    (function reconcileSections() {
+      let changed = false;
+      for (const sec in INITIAL_ROSTERS) {
+        if (!Object.prototype.hasOwnProperty.call(activeRoster, sec)) {
+          activeRoster[sec] = JSON.parse(JSON.stringify(INITIAL_ROSTERS[sec]));
+          changed = true;
+        }
+        if (!Object.prototype.hasOwnProperty.call(portalData, sec)) {
+          portalData[sec] = (activeRoster[sec] || []).map(createDefaultStudent);
+          changed = true;
+        }
+      }
+      if (changed) { saveRoster(); saveData(); }
+    })();
+
+    renderMigrationBanner();
+    window.addEventListener("beforeunload", (e) => {
+      if (isDirty) { e.preventDefault(); e.returnValue = ""; }
+    });
+    populateSectionSelects();
+    saveRequests();
+    markDirty(false);
+    if (new URLSearchParams(window.location.search).get("instructor") === "1") openInstructorModal();
+    initCloudSync();
+  </script>
+</body>
+</html>
